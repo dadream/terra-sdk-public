@@ -30,7 +30,11 @@ npm start
 | `npm run build:sdk` | 编译 C++14 核心和浏览器运行时，生成 `dist/sdk/current/web/` |
 | `npm run package:sdk` | 将该构建打包到 `dist/release/` |
 | `npm run build` | 依次运行以上两步 |
-| `npm test` | 校验归档目录、版本、Wasm 导出、许可、运行时文件与 SHA-256 |
+| `npm test` | 校验发行物并运行桌面 JS、Wasm、Worker 离线回归 |
+| `npm run test:browser` | 在 `npm test` 之后，用本机 Chromium 进行 WebGL、地形交接与真实交互验证 |
+| `npm run verify` | 从源码构建、校验三份发行包并执行上述两组回归 |
+
+完整验证需要 Bash、GNU timeout 和支持 WebGL 的 Chromium。图形环境配置、性能基线与测试数据说明见[桌面回归测试](tests/README.md)。
 
 `dist/release/` 含 Web、npm 和源码三份归档，以及 `release_manifest.json`、`SHA256SUMS` 和 SPDX 清单。可在该目录执行 `sha256sum -c SHA256SUMS`。设置 `SOURCE_DATE_EPOCH` 可固定 SPDX 生成时间。请整体传递这一组发行物。
 

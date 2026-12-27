@@ -1,0 +1,50 @@
+{
+  "version": "0.2.0",
+  "wasmSha256": "983d31fbaa0596154f5a005f6b086b0abbf7aa6f3e7df21278654126b3b32d26",
+  "terrainSha256": "c124b0501b8006fbcd094b025f9d3e25a3ea4cc6e2a959fe31d2c5d7d5020815",
+  "cuts": [
+    {
+      "threshold": 0.02,
+      "closedSurfaceCount": 324,
+      "membershipSha256": "df35baf924196f287cac2592844077509160494037ed946f0bb8fc8b8d9fe910",
+      "limits": {
+        "rounds": 156,
+        "requests": 155,
+        "recordPeak": 2494496,
+        "heightPeak": 4115028,
+        "wasmMemoryBytes": 16777216
+      }
+    },
+    {
+      "threshold": 0.006,
+      "closedSurfaceCount": 400,
+      "membershipSha256": "e1f829800fd1a09e4c53fb421fc568c37366e0b5fc4ef86fc1790b30577fea8a",
+      "limits": {
+        "rounds": 42,
+        "requests": 38,
+        "recordPeak": 2674720,
+        "heightPeak": 4831458,
+        "wasmMemoryBytes": 16777216
+      }
+    },
+    {
+      "threshold": 0.0018597704681097907,
+      "closedSurfaceCount": 986,
+      "membershipSha256": "37dbc0bf97e2810a0193b4be1cfb33546a4aaa0bf439a7bfcc75c5aefbc7d8e1",
+      "limits": {
+        "rounds": 298,
+        "requests": 293,
+        "recordPeak": 4362272,
+        "heightPeak": 10344108,
+        "wasmMemoryBytes": 22872064
+      }
+    }
+  ],
+  "operationLimits": {
+    "step": 508,
+    "requests": 5099,
+    "submit": 409,
+    "capture": 87,
+    "sample": 15534
+  }
+}

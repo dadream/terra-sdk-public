@@ -1,0 +1,47 @@
+{
+  "geometry": {
+    "dataset_id": "globe",
+    "format_version": 1,
+    "patch_dim": 64,
+    "height_scale": 0.015625,
+    "srs": "EPSG:4326",
+    "transform": {
+      "kind": "cylindrical",
+      "bounds": [
+        [
+          -180,
+          -90
+        ],
+        [
+          180,
+          90
+        ]
+      ],
+      "radius": 6378000,
+      "root_count": 8
+    },
+    "levels": {
+      "minimum": 0,
+      "maximum": 30
+    },
+    "codec": {
+      "name": "cbdam-quantized-height",
+      "version": 1,
+      "record_framing": "uint32le-length-prefixed-fragments",
+      "checksum": "fnv1a64"
+    },
+    "endpoints": {
+      "root": "/terra/v1/datasets/globe/roots/{i}/{j}/{k}",
+      "detail": "/terra/v1/datasets/globe/patches/{i}/{j}/{k}"
+    }
+  },
+  "parent": {
+    "taianCatalogSha256": "3b25f601ee42b692f275b2ada39786c09583d063010284282722566a8c4bcbb9",
+    "mergedRecordsSha256": "6d1cc6ffad141637c7dae0baee97ba2d4f1e6fc5c45d84cc1d02c83e0fa86687",
+    "previousCatalogSha256": "2ce930901c4bec52fd2d24110b1d6d48a7e0ff14b05d58d041ad20264a335911",
+    "previousId": "taian-interaction-20261224"
+  },
+  "source": {
+    "manifestSha256": "fadf23bf0aee7053ab809a53e447905476a44909bbbab4a7ec00622fd83bf570"
+  }
+}
