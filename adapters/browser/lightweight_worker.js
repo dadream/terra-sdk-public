@@ -1,0 +1,24 @@
+'use strict'
+
+const {createBrowserTaskTimers} = require('./task_timers')
+const {installTerrainCoreWorker} = require('../wasm/lightweight/core_worker_bootstrap')
+const {instantiate} = require('../wasm/lightweight/packed_abi')
+const {createBinaryTransport, loadTerrainWasm} = require('./transport')
+
+function install(scope) {
+  let config, url, resolve
+  const setup = new Promise(done => { resolve = done })
+  const start = event => {
+    const message = event.data
+    if (!message || !['initialize', 'stop'].includes(message.type)) return
+    scope.removeEventListener('message', start)
+    config = message.config; url = message.url; resolve()
+  }
+  scope.addEventListener('message', start)
+  installTerrainCoreWorker(scope, {timers:createBrowserTaskTimers(scope), taskOptions:{maximumSteps:512}, async createCore() {
+    await setup
+    if (!config || typeof url !== 'string') throw Error('Numeric worker initialization was cancelled')
+    return instantiate(await loadTerrainWasm(createBinaryTransport(scope), url), config)
+  }}).catch(() => {})
+}
+module.exports = {install, loadTerrainWasm}

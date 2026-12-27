@@ -1,0 +1,67 @@
+# Terra SDK
+
+在桌面浏览器中显示三维地球和平面地形。浏览器包通过 ESM 或全局脚本使用，附带 Worker、WebAssembly 和 TypeScript 类型。SDK 运行时无需安装第三方 npm 库。源码采用 [MIT 许可](LICENSE)。
+
+## 先看地球
+
+如果已有 `terra-sdk-0.2.0-web.tar.gz`，在空目录解压，进入包含 `example.html` 的目录，执行以下命令。
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+打开[本地网格地球](http://127.0.0.1:8000/example.html?sample=grid)，拖动和滚轮缩放即可观察层级与行列号变化。该模式在本地生成图案并使用零高程球面，无需账号和外部数据服务。关闭页面后按 Ctrl+C 停止静态服务器。
+
+## 从源码构建
+
+已验证 Linux 环境使用 Node.js 24、npm 11、CMake 3.16 以上、Emscripten 3.1.5、Binaryen 105、GNU tar 和 gzip。请确保 `emcmake`、`em++`、`wasm-opt` 均在 PATH 中。Python 3 仅用于本地示例服务器。
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npm test
+npm start
+```
+
+打开上面的本地网格地球链接。安装构建依赖需 npm 源或已有缓存。已配置的工具链和 npm 依赖无需在线数据即可编译、打包和测试。
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run build:sdk` | 编译 C++14 核心和浏览器运行时，生成 `dist/sdk/current/web/` |
+| `npm run package:sdk` | 将该构建打包到 `dist/release/` |
+| `npm run build` | 依次运行以上两步 |
+| `npm test` | 校验归档目录、版本、Wasm 导出、许可、运行时文件与 SHA-256 |
+
+`dist/release/` 含 Web、npm 和源码三份归档，以及 `release_manifest.json`、`SHA256SUMS` 和 SPDX 清单。可在该目录执行 `sha256sum -c SHA256SUMS`。设置 `SOURCE_DATE_EPOCH` 可固定 SPDX 生成时间。请整体传递这一组发行物。
+
+源码包通过 `sources.json` 中的文件列表收集 SDK 构建输入。下载包内的 README 来自 `scripts/source_README.md`，包内摘要在打包时重算。新增 SDK 源文件时请同步更新列表。仓库的开发脚本、构建缓存与测试输出不会自动加入 SDK 包。
+
+## 在应用中安装
+
+```sh
+npm install ./terra-sdk-0.2.0-npm.tgz
+```
+
+```js
+import { TerraViewer, bindInteraction } from '@terra/sdk'
+
+const viewer = await TerraViewer.create({
+  canvas, mode: 'globe', terrain: false, imagery: false,
+  viewport: { width: canvas.clientWidth, height: canvas.clientHeight, devicePixelRatio }
+})
+const input = bindInteraction(viewer, canvas)
+async function closeMap() {
+  input.destroy()
+  await viewer.destroy()
+}
+```
+
+画布应有实际尺寸。要显示真实地形，将 `terrain: false` 换成 `serviceOrigin: location.origin` 和 `manifestPath: '/terra/v1/datasets/globe/manifest'`，保留 `imagery: false` 即可观察地形起伏。该路径由应用接入自己的 Terra v1 服务。SDK 不含地形数据库、影像服务、代理或图源凭据。地形、影像与在线服务的使用和署名条件由数据提供方规定。
+
+## 文档
+
+- [快速开始](docs/public/QUICKSTART.md)与[浏览器示例](examples/browser/README.md)
+- [API 手册](docs/public/API_REFERENCE.md)
+- [数据与影像接入](docs/public/DATA_AND_IMAGERY.md)
+- [架构](docs/public/ARCHITECTURE.md)
+- [桌面 0.2.0 支持范围与已知性能限制](docs/public/RELEASE_NOTES.md)

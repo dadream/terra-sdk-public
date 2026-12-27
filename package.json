@@ -1,0 +1,19 @@
+{
+  "name": "terra-sdk-workspace",
+  "version": "0.2.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build:wasm": "emcmake cmake -S . -B dist/build -DCMAKE_BUILD_TYPE=Release && cmake --build dist/build --target terra_batch --parallel 4",
+    "build:sdk": "npm run build:wasm && node scripts/stage_lightweight_sdk.js dist/build/adapters/wasm/lightweight/terra_batch.wasm dist/sdk",
+    "package:sdk": "node scripts/package_sdk.js",
+    "build": "npm run build:sdk && npm run package:sdk",
+    "test": "node tests/release.js",
+    "start": "python3 -m http.server 8000 --directory dist/sdk/current/web --bind 127.0.0.1"
+  },
+  "engines": { "node": ">=24" },
+  "devDependencies": {
+    "acorn": "8.14.1",
+    "terser": "5.39.0"
+  }
+}

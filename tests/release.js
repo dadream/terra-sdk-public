@@ -1,0 +1,47 @@
+'use strict'
+
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const {createHash} = require('node:crypto')
+const {execFileSync} = require('node:child_process')
+const {verifyRelease} = require('../scripts/stage_lightweight_sdk')
+const {version} = require('../package.json')
+
+const release = require('../dist/release/release_manifest.json')
+const sdk = verifyRelease('dist/sdk/current')
+assert.equal(release.sdk_version, version)
+assert.equal(release.web_release_id, sdk.id)
+assert.equal(release.web_abi, sdk.abi)
+assert.equal(release.web_worker_protocol, sdk.protocol)
+assert.deepEqual(release.targets, ['web', 'npm', 'source'])
+
+const sha = data => createHash('sha256').update(data).digest('hex')
+const file = kind => 'dist/release/' + release[kind + '_archive']
+const unpack = (kind, name) => execFileSync('tar', ['-xOzf', file(kind), name])
+const list = kind => execFileSync('tar', ['-tzf', file(kind)], {encoding: 'utf8'}).trim().split('\n').sort()
+const sums = []
+for (const kind of release.targets) {
+  const digest = sha(fs.readFileSync(file(kind)))
+  assert.equal(digest, release[kind + '_sha256'])
+  sums.push(digest + '  ' + release[kind + '_archive'])
+}
+assert.equal(fs.readFileSync('dist/release/SHA256SUMS', 'utf8'), sums.join('\n') + '\n')
+const sources = JSON.parse(unpack('source', 'sources.json'))
+assert.deepEqual(list('source'), [...Object.keys(sources.files), 'sources.json'].sort())
+for (const [name, digest] of Object.entries(sources.files)) {
+  assert.equal(sha(fs.readFileSync(name === 'README.md' ? 'scripts/source_README.md' : name)), digest, name)
+}
+const web = ['manifest.json', ...require('../scripts/lightweight_web_files.json')].sort()
+assert.deepEqual(list('web'), web)
+assert.deepEqual(list('npm'), web.map(name => 'package/' + name))
+for (const name of web) {
+  const bytes = fs.readFileSync('dist/sdk/current/web/' + name)
+  assert.deepEqual(unpack('web', name), bytes)
+  assert.deepEqual(unpack('npm', 'package/' + name), bytes)
+}
+const wasm = new WebAssembly.Module(unpack('web', 'terra_sdk.wasm'))
+assert.ok(WebAssembly.Module.exports(wasm).some(x => x.name === 'terra_abi_version'))
+assert.equal(JSON.parse(unpack('npm', 'package/package.json')).name, '@terra/sdk')
+assert.deepEqual(unpack('source', 'LICENSE'), fs.readFileSync('LICENSE'))
+assert.deepEqual(unpack('web', 'LICENSE'), fs.readFileSync('LICENSE'))
+console.log('Desktop SDK release verified', version)
