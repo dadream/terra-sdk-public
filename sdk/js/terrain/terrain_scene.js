@@ -14,7 +14,7 @@ const{nativeEvenLayoutSteps}=require('./quadrant_mesh')
 const{isEvenPattern:_iep,getSubtileIndexTable:_gsit,subtileCell:_sc,metricCorners:_mc,MINI_MAX_SUBTILE_DEPTH}=require('./subtile_index_table')
 const{TerrainNavigation,TerrainWork,INTERMEDIATE_TERRAIN_THRESHOLD,sameCamera}=require('./terrain_navigation')
 const{prepareImageryProjection:_pip,feedbackValue:fbE,fragmentBounds,retainedFragmentBounds,frustumVisibility:_fv}=require('./imagery_error')
-const{oddSubtileLayoutSteps,oddSubtileRanges}=require('./odd_subtile_layout')
+const{oddSubtileLayoutSteps,oddSubtileRanges,oddSubtileShape}=require('./odd_subtile_layout')
 const{GroundGrid}=require('./ground_grid')
 const{ResidentGroundIndex}=require('./resident_eye_ground')
 const{captureDraws:_cd,drawAt,hasOffscreen:_ho,hasVisible:_hv}=require('./capture_draws')
@@ -27,7 +27,7 @@ const {mercatorPatch}=require('../imagery/mercator_projection')
 const {mercatorRootSlice}=require('../imagery/mercator_binding')
 const {collectMercatorDemand,projectedGeometry,rememberMercatorView}=require('./mercator_imagery')
 const df=typeof TERRA_DESKTOP_WEB==='undefined'||TERRA_DESKTOP_WEB
-const SCAN=2,FADE=150,NAT_B=110376,ODD_B=220000
+const SCAN=2,FADE=150
 const isOdd=p=>_ii(p)&&p>=4&&p<=7
 const layD=new WeakMap()
 // An empty pool participates in the usual cut handoff. It has no tile
@@ -73,15 +73,24 @@ function overlapsProjection(pa,c,sn,r){
   }
   return nr(o,sn.viewMatrix,c)||nr(u,snapFor({radius:r,transform:'cylindrical'},pa).viewMatrix,pa)
 }
-const natLay=(pl,src,sh,pat)=>pl.requestCpuAsset({source:src,key:'terrain/native/'+pat,
-  footprint:{bytes:NAT_B,workspaceBytes:NAT_B},dependencies:[sh],cacheWhileIdle:pl.retainGeometry,
+// Per vertex: three Uint16 sources, three Float64 weights, two Float32
+// texture coordinates and two Uint8 quadrant coordinates. Indices use Uint16.
+function layoutFootprint(vertices, indexCount, scratch = 0) {
+  const bytes = 40 * vertices + 2 * indexCount
+  return {bytes, workspaceBytes: bytes + scratch}
+}
+const natLay=(pl,src,sh,pat,table)=>pl.requestCpuAsset({source:src,key:'terrain/native/'+pat,
+  footprint:layoutFootprint(table.vertexCount,table.indexCount),dependencies:[sh],cacheWhileIdle:pl.retainGeometry,
   *prepare([l]){
-    const{sources,weights,uv,cells,indices,triangles}=yield*nativeEvenLayoutSteps(l.value.buffers['p'+pat],pat,64)
+    const{sources,weights,uv,cells,indices,triangles}=yield*nativeEvenLayoutSteps(l.value.buffers['p'+pat],pat,table.dimension)
     return{buffers:{sources,weights,uv,cells,indices},metadata:{triangles,splitTriangles:0,native:true}}
   }})
-const oddLay=(pl,src,sh,pat)=>pl.requestCpuAsset({source:src,key:'terrain/oddsub/'+pat,
-  footprint:{bytes:ODD_B,workspaceBytes:ODD_B},dependencies:[sh],cacheWhileIdle:pl.retainGeometry,
-  *prepare([l]){return yield*oddSubtileLayoutSteps(l.value.buffers['p'+pat],l.value.buffers.p4294967295,true)}})
+const oddLay=(pl,src,sh,pat,table)=>{
+  const {vertices,indexCount}=oddSubtileShape(table.dimension)
+  return pl.requestCpuAsset({source:src,key:'terrain/oddsub/'+pat,
+    footprint:layoutFootprint(vertices,indexCount,8*indexCount),dependencies:[sh],cacheWhileIdle:pl.retainGeometry,
+    *prepare([l]){return yield*oddSubtileLayoutSteps(l.value.buffers['p'+pat],l.value.buffers.p4294967295,true)}})
+}
 
 class TerrainScene{
   constructor({manifest:m,imagery:im,recordUrl:ru,tileUrl:tu,maximumTileBytes:mtb,targetPixelError:tpe=1.25,maximumTiles:mt=96,
@@ -89,10 +98,12 @@ class TerrainScene{
     const t=this;t.adapter=imageGrid(im)
     if(!m||!_if(m.radius)||m.radius<0||typeof tu!=='function'||!_ii(mtb)||mtb<1||
         !_ii(mt)||(t.adapter.terrainOnly?!m.radius:mt<im.level_zero_rows*im.level_zero_columns))throw Error('Invalid scene config')
-    const ms=df?(preferVisible?6:4):MINI_MAX_SUBTILE_DEPTH,dm=m.patchDimension||64
+    const dm=m.patchDimension||64,subdivided=m.radius>0&&[64,128,256].includes(dm)
+    // A doubled patch covers twice the span at the same sample spacing.
+    const ms=(df?(preferVisible?6:4):MINI_MAX_SUBTILE_DEPTH)+(subdivided?Math.log2(dm/64):0)
     Object.assign(t,{manifest:m,resolveTile:tu,maximumTileBytes:mtb,targetPixelError:tpe,maximumTiles:mt,onFrame,onState,onImageryIdle,
       preferVisible,shaded,requestPresentation,mipmaps:mipmaps&&!!o.renderHAL.webgl2,maxSubGridDepth:ms,maxHorizonFragments,
-      _st:m.radius>0&&dm===64?_gsit(ms,64):null,mercatorRowTrigger:o.mercatorRowTrigger??Infinity,
+      _st:subdivided?_gsit(ms,dm):null,mercatorRowTrigger:o.mercatorRowTrigger??Infinity,
       specs:new WeakSet(),serial:0,imageryVersion:0,frame:null,frameTask:null,paused:false,closed:false,_ia:false,
       imageryJobs:new Set(),imageryWork:null,imageryFailure:null,_iv:-1,_is:null,_id:null,_nw:new Set(),
       _rsrc:new Set(),retiredPools:new Map(),poolSlots:new Map(),_pret:new Set(),_prb:0,
@@ -435,8 +446,8 @@ class TerrainScene{
         for(let i=0;i<rs.length;++i){const d=drawAt(rs,i,vr,br);if(!d)continue;const k=uN&&_iep(d.uvPattern)?'n'+d.uvPattern:uN&&isOdd(d.uvPattern)?'o'+d.uvPattern:layoutKey(d);if(!uq.has(k))uq.set(k,d);if(++c%8===0)yield}
       })(),'layout'))
       for(const[k,d]of uq){
-        w.check();if(uN&&_iep(d.uvPattern)){ls.set(k,await w.wait(natLay(pl,t.source,sh,d.uvPattern)));continue}
-        if(uN&&isOdd(d.uvPattern)){ls.set(k,await w.wait(oddLay(pl,t.source,sh,d.uvPattern)));continue}
+        w.check();if(uN&&_iep(d.uvPattern)){ls.set(k,await w.wait(natLay(pl,t.source,sh,d.uvPattern,t._st)));continue}
+        if(uN&&isOdd(d.uvPattern)){ls.set(k,await w.wait(oddLay(pl,t.source,sh,d.uvPattern,t._st)));continue}
         let uv,pn
         try{
           if(d.uvPattern===0xffffffff)uv=await w.wait(explicitUV(pl,t.source,cap,d))
@@ -490,7 +501,7 @@ class TerrainScene{
         // The first projected draw selects its own slices from current
         // residency. Until then the four quadrant bindings cover the patch.
         rec.uvPattern=d.uvPattern
-        if(isN){rec.subtileCapable=true;rec.subtileDimension=64}
+        if(isN){rec.subtileCapable=true;rec.subtileDimension=tb.dimension}
         else rec.oddSub=oddSubtileRanges(m.lay.indices)
       }
       ds.push(rec);if(sl%SCAN===0)yield

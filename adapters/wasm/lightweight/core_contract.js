@@ -6,18 +6,25 @@ const {maximumEncodedRecordBytes, MAXIMUM_HEIGHT_RECORD_BATCH} = require('../../
 const {MAXIMUM_REQUEST_PAGES} = require('./request_pages')
 
 const WORKER_PROTOCOL = 9, MAXIMUM_BATCH = 4, MAXIMUM_RECORD_BATCH = 32, TERRA_BATCH_ABI_VERSION = 55
-const regularLayoutBudget = 1024 * 1024
+// Host and worker reserve one immutable layout per orientation. At 128
+// the native tables use 3,703,264 bytes in total. Root quadrants use the
+// transient path so they cannot take a slot needed by a finer native cut.
+const regularLayoutBudget = dimension => dimension === 64 ? 1048576 : dimension === 128 ? 4194304 : 0
 const positionFields = ['sources', 'weights', 'uv']
 const shadedFields = [...positionFields, 'indices', 'cells']
 
 function standardLayoutBytes(dimension, pattern, layout) {
-  if (dimension !== 64 || !Number.isInteger(pattern) || pattern < 0 || pattern > 7 ||
+  if (!regularLayoutBudget(dimension) || !Number.isInteger(pattern) || pattern < 0 || pattern > 7 ||
       !layout || Object.keys(layout).length !== shadedFields.length) return 0
-  const candidates = pattern < 4
-    ? [[13266, 53064, 17688, 24576, 4422], [12870, 51480, 17160, 24576, 4290]]
-    : [[13836, 55344, 18448, 24960, 4612]]
+  // Protocol 9 already accepts native even and quadrant layouts at 64.
+  // For 128 accept the exact native even and depth-five diagonal shapes.
+  const even = pattern < 4
+  const candidates = dimension === 64
+    ? (even ? [[2211, 12288], [2145, 12288]] : [[2306, 12480]])
+    : (even ? [[8385, 49152]] : [[9538, 55296]])
   const types = [Uint16Array, Float64Array, Float32Array, Uint16Array, Uint8Array]
-  for (const shapes of candidates) {
+  for (const [vertices, indices] of candidates) {
+    const shapes = [6 * vertices, 24 * vertices, 8 * vertices, 2 * indices, 2 * vertices]
     let bytes = 0
     for (let i = 0; i < shadedFields.length; ++i) {
       const view = layout[shadedFields[i]]

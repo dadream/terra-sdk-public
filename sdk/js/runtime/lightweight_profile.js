@@ -15,16 +15,23 @@ function cap(options, key, fallback) {
   return Math.min(options[key], fallback)
 }
 
-function lightweightProfile(name, options = {}) {
+// Record storage holds decoded int32 grids. Use measured working sets instead
+// of multiplying every budget by N². The mesh and texture pools share surface.
+const desktopGrids = {
+  128: {...presets.desktop, records:48, geometry:128, textures:224, tiles:672, surface:288},
+  256: {...presets.desktop, records:96, heights:112, wasm:256, cpu:296, input:32,
+    geometry:240, textures:256, tiles:768, surface:416}
+}
+
+function lightweightProfile(name, options = {}, dimension = 64) {
   if (!Object.prototype.hasOwnProperty.call(presets, name)) throw Error('Unknown terrain quality profile')
-  const value = presets[name]
   const browserDesktop = desktopWeb && name === 'desktop'
+  const grid = browserDesktop && (dimension === 128 || dimension === 256) ? desktopGrids[dimension] : null
+  const value = grid || presets[name]
   const framebufferBytes = (name === 'mini' ? 6 : name === 'mobile' ? 12 : 32) * MiB
   const baselineTotal = (value.cpu + (name === 'desktop' ? 200 : value.geometry + value.textures)) * MiB
-  // Desktop GPU budget: 216 MiB shared surface (80 MiB geometry, 192 MiB
-  // texture pool) + 24 MiB optional feedback = 240 MiB total GPU, preserving
-  // 24 MiB input (12 MiB workspace + 12 MiB protected LRU).
-  const baseDesktopTotal = (value.cpu + 216) * MiB + framebufferBytes
+  // Keep separate CPU headroom for transfer/Worker jobs and GPU feedback.
+  const baseDesktopTotal = (value.cpu + (grid ? grid.surface : 216)) * MiB + framebufferBytes
   const desktopSurfaceTotal = baseDesktopTotal + 24 * MiB
   const defaultTotal = browserDesktop ? desktopSurfaceTotal + 24 * MiB : baselineTotal
   const total = cap(options, 'maximumResourceBytes', defaultTotal)
@@ -51,12 +58,12 @@ function lightweightProfile(name, options = {}) {
   const terrainConcurrentRequests = cap(options, 'maximumTerrainRequests', name === 'desktop' ? 8 : name === 'mobile' ? 4 : 3)
   const maxHorizonFragments = cap(options, 'maxHorizonFragments', value.maxHorizonFragments)
   return {name, framebufferBytes, dpr: value.dpr, sse: value.sse, maxHorizonFragments,
-    core: {maximumMemoryBytes: wasm, recordBytes: Math.min(geometry, value.records * MiB, Math.floor(wasm / 5)),
+    core: {maximumMemoryBytes: wasm, recordBytes: Math.min(geometry, value.records * MiB, Math.floor(grid ? wasm * value.records / value.wasm : wasm / 5)),
       heightBytes: Math.min(geometry * 2, value.heights * MiB, Math.floor(wasm / 2)), maximumNodes: 8192},
     pipeline: {preferVisible: name === 'desktop', retainGeometry: name === 'desktop', retainTextures: name === 'desktop', maximumCpuBytes: cpu, maximumInputBytes: input,
       maximumResidentInputBytes: residentInput, maximumEntries: name === 'desktop' ? 8192 : 4096,
       maximumGpuBytes: gpu, maximumSurfaceGpuBytes: surfaceGpu, maximumGeometryBytes: geometry,
-      maximumTextureBytes: textures, maximumTiles: browserDesktop ? 512 : value.tiles, maximumCpuAssets: 256,
+      maximumTextureBytes: textures, maximumTiles: browserDesktop && !grid ? 512 : value.tiles, maximumCpuAssets: 256,
       maximumUploadBatch: name === 'desktop' ? 16 : 4, maxHorizonFragments,
       ...(desktopWeb && name === 'desktop' ? {maximumSurfacePreparations: 16} : {}),
       maximumConcurrentDecodes, imageryConcurrentRequests, terrainConcurrentRequests,

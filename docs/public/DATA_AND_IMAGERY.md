@@ -8,6 +8,20 @@ SDK 读取宿主指定的地形和影像。下文的服务路径是接口示例�
 
 使用已部署的 Terra v1 服务时，传入 `serviceOrigin` 与 `manifestPath`，或直接提供清单 `manifest`。检查数据集标识、地形变换、根记录与细节记录地址。地形与影像可以来自不同服务。
 
+### 桌面 Web 开发版的地形网格
+
+Globe 按清单的 `patch_dim` 自动选择网格、缓存和影像细分深度。这个值是每条边的分段数。它由建库时确定，加载时无需设置。切换地形库时请保存 `viewer.camera.getView()`，销毁旧实例，再用新清单和保存的 `initialView` 创建实例。浏览器脚本、Worker 和 Wasm 应来自同一构建。
+
+| 每边分段数 | 地形记录缓存上限 | 默认总资源预算 | 适用范围 |
+|---:|---:|---:|---|
+| 64 | 20 MiB | 480 MiB | 现有数据 |
+| 128 | 48 MiB | 552 MiB | 桌面预览 |
+| 256 | 96 MiB | 792 MiB | 实验验证 |
+
+预算包含 CPU、GPU 和帧缓冲，各分项按需使用。显式设置的较低 `maximumResourceBytes` 等上限仍生效，预算不足时可能无法达到目标精度。以上适配尚未包含在已发布的 0.2.0 下载包中。移动端配置保持原样。
+
+### 地形层级和启动包
+
 地形上限指可重建的最高高程层级。例如 L20 细节记录能用于重建 L21。SDK 依次查找清单 `availability` 中的 `max_reconstructable_level`、`data_max_level`、`max_data_level`，取第一个有效值，再与格式上限和宿主显式传入的 `terrainDataMaxLevel` 取最小值。宿主选项支持 0 到 39 的整数。未知时省略，误填较低值会截断可用地形。影像最高层级需在图源中单独配置。
 
 Globe 会自动尝试加载清单中可选的 `bootstrap` 浅层包。服务需提供 `version: 1`、相对地形服务根目录的 `url`、总字节数 `bytes` 和 `checksum`（`fnv1a64:` 后接 16 位小写十六进制）。包内最多 4,096 条 L0 至 L4 记录，包体上限 4 MiB。某一条细节记录缺失时，SDK 仍可查询其子级。校验失败、超时或预算不足时继续逐条 GET。设置 `terrainBootstrap: false` 可禁用此优化。`viewer.diagnostics.snapshot().resources.terrainCache.bootstrap` 记录加载结果。

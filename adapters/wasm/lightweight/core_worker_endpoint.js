@@ -10,7 +10,7 @@ class TerrainCoreWorkerEndpoint {
       regularLayouts:[],regularLayoutBytes:0,lastId:0,stopping:false,stopped:null,failure:null})
     this.unsubscribeCapture=facade.onCaptureRelease&&facade.onCaptureRelease(()=>{if (!this.stopping) this.post({type:'captureReleased'})})
     this.unsubscribe=port.subscribe(m=>{try {this.receive(m)} catch (e){this.fail(e)}})
-    this.post({type:'ready',protocol:WORKER_PROTOCOL,dimension:facade.dimension,
+    this.post({type:'ready',protocol:WORKER_PROTOCOL,dimension:facade.dimension,regularLayoutBytes:regularLayoutBudget(facade.dimension),
       maximumControlJobs:facade.maximumControlJobs,maximumGeometryJobs:facade.maximumGeometryJobs,
       maximumDraws:facade.maximumDraws,maximumRecordBatch:MAXIMUM_RECORD_BATCH,stats:facade.stats()})
   }
@@ -44,11 +44,11 @@ class TerrainCoreWorkerEndpoint {
   }
   resolveLayout({layout:l,layoutPattern:p}) {
     if (p===undefined) return l
-    if (this.facade.dimension!==64||!Number.isInteger(p)||p<0||p>7) throw Error('Invalid regular worker layout pattern')
+    if (!regularLayoutBudget(this.facade.dimension)||!Number.isInteger(p)||p<0||p>7) throw Error('Invalid regular worker layout pattern')
     const ex=this.regularLayouts[p]
     if (!l){if (!ex) throw Error('Missing regular worker layout registration');return ex}
     const b=standardLayoutBytes(this.facade.dimension,p,l)
-    if (ex||!b||this.regularLayoutBytes+b>regularLayoutBudget) throw Error('Invalid regular worker layout registration')
+    if (ex||!b||this.regularLayoutBytes+b>regularLayoutBudget(this.facade.dimension)) throw Error('Invalid regular worker layout registration')
     this.regularLayoutBytes+=b;this.regularLayouts[p]=Object.freeze(l);return l
   }
   discardResult(e) {

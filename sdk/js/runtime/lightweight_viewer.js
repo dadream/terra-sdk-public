@@ -72,12 +72,12 @@ class LightweightViewerRuntime extends ViewCamera {
   }
 
   static async create(options, platform) {
-    const profile = lightweightProfile(options.profile || platform.profile, options)
     invariant(options.terrain === undefined || options.terrain === false, 'Unknown terrain option')
     const raw = options.terrain === false ? referenceManifest(options) :
       options.manifest || await platform.manifest(joinServiceUrl(options.serviceOrigin,
       options.manifestPath || '/terra/v1/datasets/' + options.mode + '/manifest'))
     const manifest = modelManifest(raw, options)
+    const profile = lightweightProfile(options.profile || platform.profile, options, manifest.patchDimension)
     const Runtime = manifest.radius ? LightweightViewerRuntime : LightweightPlanarRuntime
     const runtime = new Runtime(options, platform, manifest, profile)
     try { await runtime.initialize(); return runtime }

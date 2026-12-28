@@ -6,6 +6,7 @@ const {LightweightViewerRuntime} = require('../../sdk/js/runtime/lightweight_vie
 const {viewerRequestTransport, viewerManifest} = require('../../sdk/js/transport/viewer_request')
 const {TerrainCoreFacade} = require('../wasm/lightweight/core_facade')
 const {TerrainCoreWorkerFacade} = require('../wasm/lightweight/core_worker_facade')
+const {regularLayoutBudget} = require('../wasm/lightweight/core_contract')
 const {instantiateViewer} = require('../wasm/lightweight/terra_abi')
 const {viewerRenderHAL} = require('../webgl/viewer_render_hal')
 const {createBrowserTaskRunner} = require('./task_runner')
@@ -66,7 +67,7 @@ async function createRuntime(options) {
         const worker = options.workerFactory ? options.workerFactory(options.workerUrl) : new view.Worker(options.workerUrl)
         let facade
         try {
-          const regularLayouts = desktop && options.maximumResourceBytes === undefined && coreConfig.radius > 0 && coreConfig.dimension === 64
+          const regularLayouts = desktop && options.maximumResourceBytes === undefined && coreConfig.radius > 0 && regularLayoutBudget(coreConfig.dimension) > 0
           const packedCaptures = desktop && coreConfig.radius > 0 && options.maximumResourceBytes === undefined
           facade = new TerrainCoreWorkerFacade({worker, tasks, regularLayouts, packedCaptures})
           worker.postMessage({type: 'initialize', url: wasmUrl, config: coreConfig})

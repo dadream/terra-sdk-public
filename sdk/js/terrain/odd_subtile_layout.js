@@ -3,6 +3,17 @@
 const ranges = new WeakMap()
 const oddSubtileRanges = indices => ranges.get(indices)
 
+// A diagonal pattern is clipped into four-cell-wide subtiles. The grid
+// adds N²/16 intersections plus a duplicate of each vertex on the two
+// quadrant seams. Each intersection splits two adjacent triangles.
+function oddSubtileShape(dimension) {
+  if (![64, 128, 256].includes(dimension)) throw Error('Unsupported diagonal dimension')
+  const count = dimension * dimension, crossings = count / 16
+  return {depth: Math.log2(dimension) - 2,
+    vertices: (dimension + 1) * (dimension + 2) / 2 + crossings + dimension + 1,
+    indexCount: 3 * (count + 2 * crossings)}
+}
+
 function* oddSubtileLayoutSteps(uv, st, native = false) {
   // Clip a polygon against one UV boundary. Interpolate the three
   // barycentric coordinates along with UV so each surface can reuse the
@@ -33,19 +44,22 @@ function* oddSubtileLayoutSteps(uv, st, native = false) {
   // Odd CBDAM patches have diagonal grid edges. Clip once into a
   // quadtree of contiguous index ranges. Adjacent subtiles in the same
   // quadrant share both original vertices and boundary intersections.
-  const depth=4,n=1<<depth,bks=Array.from({length:n*n},()=>[])
-  // Each native 64-cell diagonal pattern has 2,145 original points,
-  // 256 crossings and 65 quadrant duplicates. The native strip is fixed.
-  const vertices = 2145 + 256 + 65
+  // A native triangle has (dimension + 1)(dimension + 2) UV components.
+  // The unplanned path also accepts a single custom triangle.
+  const dimension = (Math.sqrt(1 + 4 * uv.length) - 3) / 2
+  const shape = native || [64, 128, 256].includes(dimension) ? oddSubtileShape(dimension) : null
+  const depth = shape ? shape.depth : 4, n = 1 << depth
+  const bks = Array.from({length: n * n}, () => [])
+  const vertices = shape && shape.vertices
   const sources = native ? new Uint16Array(3 * vertices) : []
   const weights = native ? new Float64Array(3 * vertices) : []
   const coords = native ? new Float32Array(2 * vertices) : []
   const cells = native ? new Uint8Array(2 * vertices) : []
   const org=new Map();let tris=0,sTris=0
   const addV=(ids,p,q)=>{
-    // The native 64-cell grid uses 1/128 UV increments on diagonal
-    // edges. Two 8-bit fractional fields and two quadrant bits suffice.
-    const key=(p[1]*256+p[0])*1024+q,prev=org.get(key)
+    // Include both ends of each 1/(2N) axis and both quadrant bits.
+    // The largest supported diagonal pattern has a 513 × 513 UV lattice.
+    const key=(p[1]*1024+p[0])*4096+q,prev=org.get(key)
     if(prev!==undefined)return prev
     const i=org.size;org.set(key,i)
     for (let j = 0; j < 3; ++j) {
@@ -101,8 +115,8 @@ function* oddSubtileLayoutSteps(uv, st, native = false) {
     if(pcs>1)++sTris
   }
   yield
-  if (native && org.size !== vertices) throw Error('Diagonal layout changed')
   let tot=0;for(const bk of bks)tot+=bk.length
+  if (native && (org.size !== vertices || tot !== shape.indexCount)) throw Error('Diagonal layout changed')
   const indices=new Uint16Array(tot);let off=0
   const range=(k,x,y)=>{
     const offset=off,children=[]
@@ -116,7 +130,7 @@ function* oddSubtileLayoutSteps(uv, st, native = false) {
   }
   const quad=range(0,0,0).children
   yield
-  ranges.set(indices,{quad,whole:{k:1,subCol:-1,subRow:-1,offset:0,byteOffset:0,count:off,wholePatch:true}})
+  ranges.set(indices,{depth,quad,whole:{k:1,subCol:-1,subRow:-1,offset:0,byteOffset:0,count:off,wholePatch:true}})
   return {
     buffers: native ? {sources, weights, uv:coords, cells, indices} : {
       sources: new Uint16Array(sources), weights: new Float64Array(weights),
@@ -126,4 +140,4 @@ function* oddSubtileLayoutSteps(uv, st, native = false) {
   }
 }
 
-module.exports = {oddSubtileLayoutSteps, oddSubtileRanges}
+module.exports = {oddSubtileShape, oddSubtileLayoutSteps, oddSubtileRanges}

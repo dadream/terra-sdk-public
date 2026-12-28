@@ -1,12 +1,12 @@
 'use strict'
 const {finiteNumber, invariant} = require('../core/viewer_common')
 
-function queryOptions(u, v, options = {}) {
+function queryOptions(u, v, options = {}, dimension = 64) {
   const value = {u: finiteNumber(u, 'Query U'), v: finiteNumber(v, 'Query V'),
     sampleSpacingMeters: finiteNumber(options.sampleSpacingMeters === undefined ? 30 : options.sampleSpacingMeters,
       'Query sample spacing'),
     maximumLevel: options.maximumLevel === undefined ? 39 : options.maximumLevel,
-    maximumBytes: options.maximumBytes === undefined ? 2 * 1024 * 1024 : options.maximumBytes,
+    maximumBytes: options.maximumBytes === undefined ? (dimension > 128 ? 8 : 2) * 1024 * 1024 : options.maximumBytes,
     timeoutMs: options.timeoutMs === undefined ? 30000 : options.timeoutMs}
   invariant(value.sampleSpacingMeters > 0 && Number.isInteger(value.maximumLevel) &&
     value.maximumLevel >= 0 && value.maximumLevel < 40 && Number.isSafeInteger(value.maximumBytes) &&

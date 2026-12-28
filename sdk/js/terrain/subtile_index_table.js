@@ -3,7 +3,7 @@ const {subtileErrorEstimate, feedbackValue} = require('./imagery_error')
 
 const DEFAULT_DIMENSION = 64, DESKTOP_MAX_SUBTILE_DEPTH = 5, MINI_MAX_SUBTILE_DEPTH = 3, EVEN_UV_PATTERNS = 4
 const PATTERN_CORNERS = Object.freeze([[0,0,1,0,0,1],[1,1,0,1,1,0],[0,1,0,0,1,1],[1,0,1,1,0,0]].map(c => Object.freeze(c)))
-const cache = new Map()
+const cache = new Map(), sharedLevels = new Map()
 const isPow2 = n => Number.isInteger(n) && n >= 2 && !(n & (n - 1))
 const isEvenPattern = p => Number.isInteger(p) && p >= 0 && p < 4
 const vertexIndex = (x, y, d = DEFAULT_DIMENSION) => ((y * (2 * d + 3 - y)) >> 1) + x
@@ -103,14 +103,17 @@ function buildLevel(d, k, rowStart) {
   }
   return Object.freeze({k, grid, step, indices, bytes: indices.byteLength, offsets, counts, cellCount})
 }
-function createSubtileIndexTable({dimension: d = DEFAULT_DIMENSION, maxDepth = DESKTOP_MAX_SUBTILE_DEPTH} = {}) {
+function createSubtileIndexTable({dimension: d = DEFAULT_DIMENSION, maxDepth = DESKTOP_MAX_SUBTILE_DEPTH} = {}, reused) {
   const vertexCount = ((d + 1) * (d + 2)) >> 1
   if (!isPow2(d) || d > 256 || !Number.isInteger(maxDepth) || maxDepth < 1 || (1 << maxDepth) > d || vertexCount > 65536)
     throw Error('Invalid subtile table')
   const rowStart = new Int32Array(d + 1)
   for (let y = 0, r = 0; y <= d; ++y) { rowStart[y] = r; r += d + 1 - y }
   const levels = [null]; let totalBytes = 0
-  for (let k = 1; k <= maxDepth; ++k) { const lv = buildLevel(d, k, rowStart); levels.push(lv); totalBytes += lv.bytes }
+  for (let k = 1; k <= maxDepth; ++k) {
+    const lv = reused?.[k] || buildLevel(d, k, rowStart)
+    levels.push(lv); totalBytes += lv.bytes
+  }
   const triangleCount = d * d, indexCount = triangleCount * 3, bytesPerLevel = indexCount * 2
   const mk = (k, subCol, subRow, lx, ly, offset, count, out = {}) => {
     out.k = k; out.subCol = subCol; out.subRow = subRow; out.lx = lx; out.ly = ly
@@ -138,7 +141,15 @@ function createSubtileIndexTable({dimension: d = DEFAULT_DIMENSION, maxDepth = D
 }
 function getSubtileIndexTable(maxDepth = DESKTOP_MAX_SUBTILE_DEPTH, dimension = DEFAULT_DIMENSION) {
   const key = dimension + ':' + maxDepth
-  let t = cache.get(key); if (!t) cache.set(key, t = createSubtileIndexTable({dimension, maxDepth}))
+  let t = cache.get(key)
+  if (!t) {
+    // Scene planning and WebGL request different depth limits. Share the
+    // common index and offset arrays without raising either caller's limit.
+    const reused = sharedLevels.get(dimension)
+    t = createSubtileIndexTable({dimension, maxDepth}, reused)
+    cache.set(key, t)
+    if (!reused || reused.length < t.levels.length) sharedLevels.set(dimension, t.levels)
+  }
   return t
 }
 function subtileCell(a, lo, k, c, r, o = {}) {

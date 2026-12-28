@@ -17,7 +17,7 @@ function mercatorRootSlice(draw) {
 // A shared edge is rounded once and belongs to the east/south interval.
 function emitRanges(draw, table, l, t, r, b, emit) {
   const even = draw.subtileCapable && table
-  const depth = even ? table.maxDepth : draw.oddSub ? 4 : 0
+  const depth = even ? table.maxDepth : draw.oddSub?.depth || 0
   const k = Math.min(depth, Math.floor(-Math.log2(Math.max(r - l, b - t))))
   if (k < 1) { emit(whole(draw)); return }
   const grid = 2 ** k, x = Math.floor(l * grid)

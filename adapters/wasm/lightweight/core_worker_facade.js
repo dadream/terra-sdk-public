@@ -169,6 +169,9 @@ class TerrainCoreWorkerFacade extends CoreFacadeBase {
     if (m.type==='ready') {
       if (this.initialized||m.protocol!==WORKER_PROTOCOL) throw Error('Unsupported numeric worker protocol')
       this.dimension=limit(m.dimension,256,'terrain dimension')
+      // Cached protocol-9 workers only accept 64-cell registrations.
+      const credit=regularLayoutBudget(this.dimension)
+      if (!credit||this.dimension!==64&&m.regularLayoutBytes!==credit) this.regularLayouts=null
       this.maximumControlJobs=Math.min(this.maximumControlJobs,limit(m.maximumControlJobs,256,'remote control capacity'))
       this.maximumGeometryJobs=Math.min(this.maximumGeometryJobs,limit(m.maximumGeometryJobs,65536,'remote geometry capacity'))
       this.maximumDraws=Math.min(this.maximumDraws,limit(m.maximumDraws,131072,'remote draw capacity'))
@@ -302,7 +305,7 @@ class TerrainCoreWorkerFacade extends CoreFacadeBase {
   }
   memoryBudget() {
     if (!this.initialized) throw Error('Numeric worker is not ready')
-    const lr=this.regularLayouts&&this.dimension===64?regularLayoutBudget:0
+    const lr=this.regularLayouts?regularLayoutBudget(this.dimension):0
     const cr=this.packedCaptures?3*this.maximumDraws*(DRAW_BYTES+Uint32Array.BYTES_PER_ELEMENT):0
     return {maximumBytes:this.lastCoreStats.wasmMaximumBytes+lr+cr,
       highWaterBytes:this.lastCoreStats.wasmMemoryBytes+this.metrics.layoutRegistrationBytes+this.metrics.peakPackedCaptureBytes,

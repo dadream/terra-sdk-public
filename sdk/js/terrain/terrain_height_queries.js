@@ -12,7 +12,8 @@ class TerrainHeightQueries {
     this.cache = new Map(); this.queue = new Set(); this.tail = Promise.resolve(); this.serial = 0
   }
   query(u, v, options = {}) {
-    const config = queryOptions(u, v, options), scene = this.scene, manifest = scene.manifest
+    const scene = this.scene, manifest = scene.manifest
+    const config = queryOptions(u, v, options, manifest.patchDimension)
     if (scene.closed || this.closed || u < manifest.minimumU || u > manifest.maximumU ||
         v < manifest.minimumV || v > manifest.maximumV) throw Error('Height query is outside the active dataset')
     if (options.signal && options.signal.aborted) return Promise.reject(abortError())
