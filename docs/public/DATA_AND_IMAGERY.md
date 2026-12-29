@@ -1,4 +1,4 @@
-# 数据与影像接入 · 桌面 Web 0.2.1
+# 数据与影像接入 · 桌面 Web 0.2.2
 
 [快速上手](QUICKSTART.md) · [API 手册](API_REFERENCE.md) · [架构](ARCHITECTURE.md) · [发行说明](RELEASE_NOTES.md)
 

@@ -1,6 +1,6 @@
 {
   "name": "terra-sdk-workspace",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "license": "MIT",
   "scripts": {
@@ -8,7 +8,7 @@
     "build:sdk": "npm run build:wasm && node scripts/stage_lightweight_sdk.js dist/build/adapters/wasm/lightweight/terra_batch.wasm dist/sdk",
     "package:sdk": "node scripts/package_sdk.js",
     "build": "npm run build:sdk && npm run package:sdk",
-    "test": "node tests/release.js && npm run test:core",
+    "test": "node tests/release.js && node tests/skills.mjs && npm run test:core",
     "test:core": "bash tests/core.sh",
     "test:browser": "node tests/web/runner.js",
     "test:published": "cd dist/release && sha256sum -c ../../tests/fixtures/SHA256SUMS-$npm_package_version",

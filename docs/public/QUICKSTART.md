@@ -1,4 +1,4 @@
-# 第一次运行 Terra SDK 0.2.1 · 桌面 Web
+# 第一次运行 Terra SDK 0.2.2 · 桌面 Web
 
 [API 手册](API_REFERENCE.md) · [架构](ARCHITECTURE.md) · [数据与影像](DATA_AND_IMAGERY.md) · [发行说明](RELEASE_NOTES.md)
 
@@ -6,9 +6,17 @@
 
 | 目标 | 下载文件 | 使用方式 |
 | --- | --- | --- |
-| 在空目录查看示例 | `terra-sdk-0.2.1-web.tar.gz` | 解压到独立目录，保留其中的文件结构 |
-| 接入已有前端项目 | `terra-sdk-0.2.1-npm.tgz` | 直接从本地文件安装，导入 `@terra/sdk` |
-| 检查或构建 SDK | `terra-sdk-0.2.1-source.tar.gz` | 阅读归档中的 `README.md`、`LICENSE` 和源码清单 `sources.json` |
+| 在空目录查看示例 | `terra-sdk-0.2.2-web.tar.gz` | 解压到独立目录，保留其中的文件结构 |
+| 接入已有前端项目 | `terra-sdk-0.2.2-npm.tgz` | 直接从本地文件安装，导入 `@terra/sdk` |
+| 让智能体协助开发 | `terra-sdk-0.2.2-skills.tar.gz` | 解压获取三项 Skills 和同版五份文档，搭配 Web 或 npm 包使用 |
+
+## 让智能体协助开发
+
+将 Skills 包解压到独立目录，按任务直接让智能体读取对应的 `skills/<名称>/SKILL.md`。支持自动发现的工具可以将需要的整个技能目录复制到其技能路径。以 Codex 为例，将 `skills/terra-sdk-integrate` 放在 `$CODEX_HOME/skills/` 下，未设置该变量时使用 `~/.codex/skills/`。检查已有版本后再更新。另两项按需安装。归档内 `docs/public/` 为完整参考，可一并保留在项目中供查阅。
+
+- “用 `$terra-sdk-integrate` 给现有页面加一个可以拖动的地球，先离线运行，组件卸载时释放资源。”
+- “用 `$terra-sdk-layers` 加载我的 Terra v1 清单，切换地形时保留相机，并提供无影像模式。”
+- “用 `$terra-sdk-interaction` 实现点击拾取并判断当前画面是否已达到目标精度。”
 
 ## 不接入任何数据服务
 
@@ -27,7 +35,7 @@ python3 -m http.server 8000 --bind localhost
 把站点下载的 npm 包放到项目根目录。本版通过站点分发，以下安装命令直接读取该文件。
 
 ```sh
-npm install ./terra-sdk-0.2.1-npm.tgz
+npm install ./terra-sdk-0.2.2-npm.tgz
 ```
 
 在页面中放置一个有实际尺寸的画布，并让容器为默认署名提供定位基准。

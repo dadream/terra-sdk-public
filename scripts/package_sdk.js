@@ -11,54 +11,49 @@ const root = path.resolve(__dirname, '..')
 const sdk = fs.realpathSync(path.join(root, 'dist/sdk/current'))
 const release = verifyRelease(sdk)
 const web = path.join(sdk, 'web')
-const downloads = path.join(root, 'dist/release')
+const releaseDir = path.join(root, 'dist/release')
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const json = data => JSON.stringify(data, null, 2) + '\n'
-const write = (name, data) => {
-  const file = path.join(downloads, name)
-  fs.mkdirSync(path.dirname(file), {recursive: true})
-  fs.writeFileSync(file, data)
-}
-
 if (require(path.join(web, 'manifest.json')).version !== version)
   throw Error('Web and package.json versions differ')
-const sources = require('../sources.json')
-if (sources.version !== version) throw Error('Update the SDK source inventory for this version')
+// Whitelist only documentation and skill entry points. Never bundle a worktree.
+const skillFiles = [
+  'LICENSE',
+  ...['QUICKSTART', 'API_REFERENCE', 'ARCHITECTURE', 'DATA_AND_IMAGERY', 'RELEASE_NOTES']
+    .map(name => 'docs/public/' + name + '.md'),
+  ...['integrate', 'layers', 'interaction'].flatMap(name =>
+    ['SKILL.md', 'agents/openai.yaml'].map(file => 'skills/terra-sdk-' + name + '/' + file))
+]
 
-function archive(name, base, members) {
+function archive(downloads, name, base, members) {
   execFileSync('tar', ['--sort=name', '--format=gnu', '--mtime=@0', '--owner=0', '--group=0',
     '--numeric-owner', '--mode=644', '-czf', path.join(downloads, name), '-C', base, '--', ...members])
 }
 
-function packages() {
+function packages(downloads) {
   const prefix = 'terra-sdk-' + version
-  const files = {web: prefix + '-web.tar.gz', npm: prefix + '-npm.tgz', source: prefix + '-source.tar.gz'}
-  fs.mkdirSync(downloads, {recursive: true})
-  const stage = fs.mkdtempSync(path.join(root, 'dist/source-'))
+  const files = {web: prefix + '-web.tar.gz', npm: prefix + '-npm.tgz', skills: prefix + '-skills.tar.gz'}
+  const stage = fs.mkdtempSync(path.join(root, 'dist/package-'))
   try {
-    // Preserve the standalone SDK's build instructions and explicit file set.
-    // The repository README and site are not part of the lightweight SDK.
-    for (const name of Object.keys(sources.files)) {
-      const file = path.join(root, name === 'README.md' ? 'scripts/source_README.md' : name)
-      if (!file.startsWith(root + path.sep) || fs.realpathSync(file) !== file)
-        throw Error('Unexpected source path ' + name)
+    for (const name of skillFiles) {
+      const file = path.join(root, name)
+      if (fs.realpathSync(file) !== file || !fs.statSync(file).isFile())
+        throw Error('Unexpected skill package input ' + name)
       const bytes = fs.readFileSync(file)
       checkPackageInput(name, bytes)
-      sources.files[name] = sha(bytes)
-      fs.mkdirSync(path.dirname(path.join(stage, name)), {recursive: true})
-      fs.writeFileSync(path.join(stage, name), bytes)
+      const copy = path.join(stage, name)
+      fs.mkdirSync(path.dirname(copy), {recursive: true})
+      fs.writeFileSync(copy, bytes)
     }
-    fs.writeFileSync(path.join(stage, 'sources.json'), json(sources))
-    archive(files.source, stage, [...Object.keys(sources.files), 'sources.json'])
-    archive(files.web, web, webFiles)
-    // npm preserves executable bits. Normalize the temporary copy to the
-    // original 0.2.0 npm archive modes, independent of checkout permissions.
+    archive(downloads, files.skills, stage, skillFiles)
+    archive(downloads, files.web, web, webFiles)
+    // npm preserves executable bits. Normalize checkout permissions.
     const npmInput = path.join(stage, 'npm')
     fs.mkdirSync(npmInput)
     for (const name of webFiles) {
       const copy = path.join(npmInput, name)
       fs.copyFileSync(path.join(web, name), copy)
-      fs.chmodSync(copy, version === '0.2.0' ? 0o755 : 0o644)
+      fs.chmodSync(copy, 0o644)
     }
     const [packed] = JSON.parse(execFileSync('npm', ['pack', '--offline', '--ignore-scripts',
       '--json', '--pack-destination', stage], {cwd: npmInput, encoding: 'utf8', timeout: 60000}))
@@ -72,7 +67,8 @@ function packages() {
   return files
 }
 
-function metadata(files) {
+function metadata(downloads, files) {
+  const write = (name, data) => fs.writeFileSync(path.join(downloads, name), data)
   const runtime = {id: release.id, abi: release.abi, workerProtocol: release.protocol,
     wasmSha256: release.files['web/terra_sdk.wasm']}
   const inventory = {schema: 'terra.sdk-release.v1', sdk_version: version, targets: Object.keys(files),
@@ -101,5 +97,22 @@ function metadata(files) {
   write('SHA256SUMS', sums.join('\n') + '\n')
 }
 
-metadata(packages())
+// Publish a clean set even when dist/release contains a previous source archive.
+const candidate = fs.mkdtempSync(path.join(root, 'dist/.candidate-'))
+try {
+  metadata(candidate, packages(candidate))
+  let previous
+  if (fs.existsSync(releaseDir)) {
+    previous = path.join(fs.mkdtempSync(path.join(root, 'dist/previous-')), 'release')
+    fs.renameSync(releaseDir, previous)
+  }
+  try {
+    fs.renameSync(candidate, releaseDir)
+  } catch (error) {
+    if (previous) fs.renameSync(previous, releaseDir)
+    throw error
+  }
+} finally {
+  fs.rmSync(candidate, {recursive: true, force: true})
+}
 console.log('Terra SDK ' + version + ' → dist/release')

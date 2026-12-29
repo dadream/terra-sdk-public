@@ -1,0 +1,4 @@
+interface:
+  display_name: "Terra SDK · 交互与诊断"
+  short_description: "为 Terra Viewer 增加拾取、高程查询与加载状态诊断"
+  default_prompt: "用 $terra-sdk-interaction 为地图增加点击拾取高程与加载状态提示。"

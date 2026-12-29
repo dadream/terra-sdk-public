@@ -68,7 +68,9 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum --check --strict SHA256SUMS
+          prefix="terra-sdk-${GITHUB_REF_NAME#v}"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Terra SDK $GITHUB_REF_NAME" \
-            --notes "桌面 Web SDK，含 Web 静态包、npm 本地安装包、轻量源码、校验与 SPDX 清单。请成套更新 JS、Worker 与 Wasm。[发行说明](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/public/RELEASE_NOTES.md)" \
-            terra-sdk-* release_manifest.json SHA256SUMS
+            --notes "桌面 Web SDK，含 Web 静态包、npm 本地安装包、三项 Agent Skills 和配套文档、校验与 SPDX 清单。请成套更新 JS、Worker 与 Wasm。[发行说明](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/public/RELEASE_NOTES.md)" \
+            "$prefix-web.tar.gz" "$prefix-npm.tgz" "$prefix-skills.tar.gz" "$prefix.spdx.json" \
+            release_manifest.json SHA256SUMS

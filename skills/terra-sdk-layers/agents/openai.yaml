@@ -1,0 +1,4 @@
+interface:
+  display_name: "Terra SDK · 地形与影像"
+  short_description: "接入 Terra v1 地形和影像并验证换源视角与瓦片寻址"
+  default_prompt: "用 $terra-sdk-layers 切换地图的地形与影像并保持原视角。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Terra SDK · 接入 Viewer"
+  short_description: "在桌面 Web 中集成 Terra SDK 并检查首帧和组件资源释放"
+  default_prompt: "用 $terra-sdk-integrate 在现有页面接入一个可拖动的离线地球并处理卸载。"

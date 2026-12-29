@@ -13,7 +13,7 @@ assert.equal(release.sdk_version, version)
 assert.equal(release.web_release_id, sdk.id)
 assert.equal(release.web_abi, sdk.abi)
 assert.equal(release.web_worker_protocol, sdk.protocol)
-assert.deepEqual(release.targets, ['web', 'npm', 'source'])
+assert.deepEqual(release.targets, ['web', 'npm', 'skills'])
 
 const sha = data => createHash('sha256').update(data).digest('hex')
 const file = kind => 'dist/release/' + release[kind + '_archive']
@@ -26,11 +26,25 @@ for (const kind of release.targets) {
   sums.push(digest + '  ' + release[kind + '_archive'])
 }
 assert.equal(fs.readFileSync('dist/release/SHA256SUMS', 'utf8'), sums.join('\n') + '\n')
-const sources = JSON.parse(unpack('source', 'sources.json'))
-assert.deepEqual(list('source'), [...Object.keys(sources.files), 'sources.json'].sort())
-for (const [name, digest] of Object.entries(sources.files)) {
-  assert.equal(sha(fs.readFileSync(name === 'README.md' ? 'scripts/source_README.md' : name)), digest, name)
+assert.deepEqual(fs.readdirSync('dist/release').sort(), [
+  'release_manifest.json', 'SHA256SUMS', 'terra-sdk-' + version + '.spdx.json',
+  'terra-sdk-' + version + '-web.tar.gz', 'terra-sdk-' + version + '-npm.tgz',
+  'terra-sdk-' + version + '-skills.tar.gz'
+].sort())
+const skills = ['integrate', 'layers', 'interaction'].map(name => 'terra-sdk-' + name)
+const documents = ['ARCHITECTURE', 'API_REFERENCE', 'DATA_AND_IMAGERY', 'RELEASE_NOTES', 'QUICKSTART']
+const entries = ['LICENSE', ...documents.map(doc => 'docs/public/' + doc + '.md')]
+for (const name of skills) {
+  const folder = 'skills/' + name
+  entries.push(folder + '/SKILL.md', folder + '/agents/openai.yaml')
+  const source = unpack('skills', folder + '/SKILL.md').toString()
+  assert.ok(source.startsWith('---\nname: ' + name + '\ndescription: '))
+  assert.ok(unpack('skills', folder + '/agents/openai.yaml').toString().includes('$' + name))
 }
+assert.deepEqual(list('skills'), entries.sort())
+for (const name of entries) assert.deepEqual(unpack('skills', name), fs.readFileSync(name))
+const spdx = JSON.parse(fs.readFileSync('dist/release/terra-sdk-' + version + '.spdx.json'))
+assert.deepEqual(spdx.packages.map(pkg => pkg.packageFileName), release.targets.map(k => release[k + '_archive']))
 const web = ['manifest.json', ...require('../scripts/lightweight_web_files.json')].sort()
 assert.deepEqual(list('web'), web)
 assert.deepEqual(list('npm'), web.map(name => 'package/' + name))
@@ -42,6 +56,6 @@ for (const name of web) {
 const wasm = new WebAssembly.Module(unpack('web', 'terra_sdk.wasm'))
 assert.ok(WebAssembly.Module.exports(wasm).some(x => x.name === 'terra_abi_version'))
 assert.equal(JSON.parse(unpack('npm', 'package/package.json')).name, '@terra/sdk')
-assert.deepEqual(unpack('source', 'LICENSE'), fs.readFileSync('LICENSE'))
+assert.deepEqual(unpack('skills', 'LICENSE'), fs.readFileSync('LICENSE'))
 assert.deepEqual(unpack('web', 'LICENSE'), fs.readFileSync('LICENSE'))
 console.log('Desktop SDK release verified', version)
