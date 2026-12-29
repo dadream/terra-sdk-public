@@ -1,4 +1,4 @@
-# TerraViewer API · 桌面 Web 0.2.3
+# TerraViewer API · 桌面 Web 0.2.4
 
 [快速上手](QUICKSTART.md) · [架构](ARCHITECTURE.md) · [数据与影像](DATA_AND_IMAGERY.md) · [发行说明](RELEASE_NOTES.md)
 
@@ -73,13 +73,13 @@ viewer.camera.flyTo([114.565135, 38.145693, 74], {
 })
 ```
 
-`path` 默认为 `'auto'`。SDK 以起点和终点两个观察目标的球面距离选择路径，沿球面大圆插值。也可直接指定下列路径。表中 `d` 以千米计，时长单位为秒。
+`path` 默认为 `'auto'`。SDK 以起点和终点两个观察目标的球面距离选择路径，沿球面大圆移动。观察距离按对数尺度插值。同样的时间进度下，远景移动较快，近景移动较慢。也可直接指定下列路径。表中 `d` 以千米计，时长单位为秒。
 
 | 路径 | 默认距离范围 | 运动方式 | 省略 `durationMs` 时的时长 |
 | --- | --- | --- | --- |
 | `direct` | d ≤ 50 | 移动时直接过渡到目标距离 | 0.8 + d / 50，上限 2.5 |
-| `arc` | 50 < d < 300 | 移动中拉远，再向目的地靠近 | 2 + d / 150，上限 5 |
-| `staged` | d ≥ 300 | 前 25% 拉远到俯视，中间 50% 巡航，最后 25% 下降 | 4.5 + d / 250，上限 9 |
+| `arc` | 50 < d < 300 | 移动中拉远再靠近，峰值在起点或终点时只做一次拉近或拉远 | 2 + d / 150，上限 5 |
+| `staged` | d ≥ 300 | 前 25% 逐步转为俯视，中间 50% 巡航，最后 25% 下降，全程向目的地移动 | 4.5 + d / 250，上限 9 |
 
 | 选项 | 默认值与限制 |
 | --- | --- |
@@ -87,12 +87,12 @@ viewer.camera.flyTo([114.565135, 38.145693, 74], {
 | `durationMs` | 可指定 0–60000 毫秒，0 立即到达。冷启动等待首个根地形提交、暂停及可选的影像等待另计 |
 | `rangeMeters`、`tiltDegrees`、`headingDegrees` | 到达时眼点到目标的距离、倾角和朝向，默认 12000 米、45° 和 0°。倾角 0° 为俯视，上限 89.5° |
 | `cruiseRangeMeters` | 指定 `arc` 的峰值距离或 `staged` 的巡航距离，至少取起终点距离中的较大值。省略时自动估算。与 `rangeMeters` 一样，取值为 0.1 米至球半径的 19 倍 |
-| `easing` | 默认 `'smoothstep'` 在各段先加速再减速。可选 `'linear'` 使用线性插值 |
+| `easing` | 默认 `'smoothstep'` 使水平运动在起终点平滑启停。可选 `'linear'` 线性推进时间，距离仍按对数尺度插值 |
 | `prefetch` | 默认 `true`。在支持的全球图源上尝试提前加载沿途和目的地影像。设为 `false` 仍会加载当前视野所需的瓦片 |
 | `quality` | 预测请求预算由低到高为 `'performance'`、`'balanced'`（默认）、`'quality'`。可用内存、并发和图源层级仍限制实际画质 |
-| `maxWaitMs` | 默认 0。仅 `staged` 支持在下降前等待目的地中心的基础影像，最多增加 60000 毫秒。达到时限即继续下降，即使周围影像仍在细化 |
+| `maxWaitMs` | 默认 0。仅用于 `staged`。目的地中心的基础影像未就绪时放慢下降，额外用时上限为 0–60000 毫秒 |
 
-示例的动画时长为 4 秒，下降前最多额外等待 0.5 秒。通过 `camera.getMotionState()` 或 `cameramotion` 事件读取实际 `path`、`phase` 和 `progress`。等待影像时 `phase` 为 `waiting_for_imagery`，进度保持在 0.75。使用 `pauseMotion()`、`resumeMotion()`、`stopMotion()` 控制飞行。
+示例的动画时长为 4 秒，下降最多额外用时 0.5 秒。通过 `camera.getMotionState()` 或 `cameramotion` 事件读取实际 `path`、`phase` 和 `progress`。缓降时 `phase` 为 `waiting_for_imagery`，进度继续增加，影像就绪后恢复正常速度。使用 `pauseMotion()`、`resumeMotion()`、`stopMotion()` 控制飞行。
 
 `flyTo` 调用后立即返回。逐站飞行时，在 `reason === 'flying_complete'` 后再启动下一站。中途调用新的 `flyTo` 会替换当前飞行。若要沿连续折线匀速前进并跟随路线朝向，可用 `camera.playRoute(coordinates, options)`。
 

@@ -1,4 +1,4 @@
-# Terra SDK 0.2.3 · 桌面 Web
+# Terra SDK 0.2.4 · 桌面 Web
 
 在产品站的 `/downloads/` 下载 Web 静态包、npm 安装包或 Agent Skills 包。下载后先核对归档的 SHA-256。文档位于站点 `/docs/public/` 和 Skills 包的 `docs/public/`。手机 H5、微信小程序和 Native 未在本版发布。
 
@@ -11,7 +11,7 @@
 将站点下载的 npm 归档放在应用目录并执行以下命令。安装后用 `@terra/sdk` 导入，无需从公共 npm 仓库查找此版本。
 
 ```sh
-npm install ./terra-sdk-0.2.3-npm.tgz
+npm install ./terra-sdk-0.2.4-npm.tgz
 ```
 
 浏览器原生模块可把下面的模块名换成解压后的 `./terra.mjs`。在页面挂载并且画布有实际宽高后调用 `openMap(canvas)`，在卸载时调用并等待返回的清理函数。

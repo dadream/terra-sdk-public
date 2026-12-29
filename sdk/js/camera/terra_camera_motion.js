@@ -20,6 +20,26 @@ function smoothstep(value) {
   return t * t * (3 - 2 * t)
 }
 
+// Integrate range against the eased clock so that ground speed scales with
+// the footprint. Linear range within each small interval gives continuous
+// horizontal velocity, including at the top of a climb or the start of a dive.
+function flightTravel(rangeAt, ease) {
+  const count = 64
+  const ranges = [rangeAt(0)], area = [0]
+  for (let i = 1; i <= count; ++i) {
+    ranges[i] = rangeAt(i / count)
+    area[i] = area[i - 1] + (ranges[i - 1] + ranges[i]) *
+      (ease(i / count) - ease((i - 1) / count)) / 2
+  }
+  return u => {
+    const i = Math.floor(u * count)
+    const left = ease(i / count), delta = ease(u) - left
+    const fraction = delta / (ease((i + 1) / count) - left)
+    const mean = ranges[i] + (ranges[i + 1] - ranges[i]) * fraction / 2
+    return (area[i] + mean * delta) / area[count]
+  }
+}
+
 function globeCoordinate(value, name) {
   invariant(Array.isArray(value) && value.length >= 2,
     `${name} must contain longitude and latitude`)
@@ -381,83 +401,67 @@ class TerraCameraMotionController {
       return
     }
 
-    // A prediction must use exactly the pose the camera will submit later,
-    // without advancing the motion clock or changing the displayed camera.
-    const sample = linear => {
-      let target
-      let height
-      let heading
-      let tilt
-      let phase = path
-      if (path === 'staged') {
-        if (linear < 0.25) {
-          const phaseProgress = ease(linear / 0.25)
-          target = startCoordinate
-          height = startHeight + (apexHeight - startHeight) * phaseProgress
-          heading = start.headingDegrees
-          tilt = start.tiltDegrees * (1 - phaseProgress)
-          phase = 'ascend'
-        } else if (linear < 0.75) {
-          const phaseProgress = ease((linear - 0.25) / 0.5)
-          target = interpolateCoordinate(startCoordinate, coordinate,
-            phaseProgress)
-          height = apexHeight
-          heading = start.headingDegrees + headingDelta * phaseProgress
-          tilt = 0
-          phase = 'cruise'
-        } else {
-          const phaseProgress = ease((linear - 0.75) / 0.25)
-          target = coordinate
-          height = apexHeight + (targetHeight - apexHeight) * phaseProgress
-          heading = start.headingDegrees + headingDelta
-          tilt = targetTilt * phaseProgress
-          phase = 'descend'
-        }
-      } else {
-        const t = ease(linear)
-        target = interpolateCoordinate(startCoordinate, coordinate, t)
-        height = path === 'arc'
-          ? (t < 0.5
-            ? startHeight + (apexHeight - startHeight) * ease(t * 2)
-            : apexHeight + (targetHeight - apexHeight) *
-              ease((t - 0.5) * 2))
-          : startHeight + (targetHeight - startHeight) * t
-        heading = start.headingDegrees + headingDelta * t
-        tilt = start.tiltDegrees + (targetTilt - start.tiltDegrees) * t
-      }
-      return {view: cameraPose(start, target, height, heading, tilt), phase}
+    // An arc that already starts or ends at its peak has one zoom leg.
+    // Spend the whole duration on it instead of idling at the peak.
+    const staged = path === 'staged'
+    const viaPeak = staged || path === 'arc' && apexHeight > Math.max(startHeight, targetHeight)
+    const leg = staged ? 0.25 : 0.5
+    const zoom = (a, b, t) => a * Math.pow(b / a, t)
+    const rangeAt = u => {
+      if (!viaPeak) return zoom(startHeight, targetHeight, ease(u))
+      if (u < leg) return zoom(startHeight, apexHeight, ease(u / leg))
+      if (u > 1 - leg) return zoom(apexHeight, targetHeight, ease((u - 1 + leg) / leg))
+      return apexHeight
+    }
+    // A single logarithmic leg has a closed-form normalized integral.
+    const travel = viaPeak ? flightTravel(rangeAt, ease) : null
+    const deltaRange = targetHeight - startHeight
+
+    // Both predictions and displayed frames sample this same pure path.
+    const sample = u => {
+      const t = ease(u)
+      const range = u === 1 ? targetHeight : rangeAt(u)
+      const distance = u === 0 || u === 1 ? u : travel ? travel(u) :
+        Math.abs(deltaRange) < startHeight * 1e-7 ? t : (range - startHeight) / deltaRange
+      const target = interpolateCoordinate(startCoordinate, coordinate, distance)
+      const heading = start.headingDegrees + headingDelta * t
+      const tilt = staged
+        ? start.tiltDegrees * (1 - ease(Math.min(1, u * 4))) + targetTilt * ease(Math.max(0, u * 4 - 3))
+        : start.tiltDegrees + (targetTilt - start.tiltDegrees) * t
+      const phase = !staged ? path : u < 0.25 ? 'ascend' : u < 0.75 ? 'cruise' : 'descend'
+      return {view: cameraPose(start, target, range, heading, tilt), phase}
     }
 
     const predict = prefetch && typeof this.onFlightPreview === 'function' &&
       !(path === 'direct' && surfaceDistance < 1)
     const descentAt = duration * 0.75
-    let checkpoint = path === 'staged' && maxWait > 0 && typeof this.flightImageryReady === 'function'
-      ? sample(0.75).view : null
-    let holding = false, delay = 0, nextPreviewAt = 0
+    const slowRate = (duration - descentAt) / (duration - descentAt + maxWait)
+    let checkpoint = staged && maxWait > 0 && typeof this.flightImageryReady === 'function'
+      ? sample(1).view : null
+    let slowing = false, delay = 0, nextPreviewAt = 0
     this.start('flying', elapsed => {
       const motion = this.motion
-      // Use the pause-adjusted animation clock. Never restart a completed
-      // wait if the next frame loses coverage or another tile is requested.
+      // Stretch only the descent. Once the landing view is ready, keep
+      // the delay already spent and resume normal speed without jumping.
       if (checkpoint && elapsed >= descentAt) {
-        const spent = elapsed - descentAt
-        const wait = spent < maxWait && !this.flightImageryReady(checkpoint)
-        if (wait || holding) delay = Math.min(spent, maxWait)
+        const wait = elapsed < duration + (slowing ? maxWait : 0) && !this.flightImageryReady(checkpoint)
+        if (wait || slowing) delay = Math.min(maxWait, (elapsed - descentAt) * (1 - slowRate))
         if (!wait) checkpoint = null
-        holding = wait
+        slowing = wait
       }
-      const time = holding ? descentAt : elapsed - delay
-      const linear = holding ? 0.75 : clamp(time / duration, 0, 1)
+      const time = elapsed - delay
+      const linear = elapsed >= duration + delay ? 1 : time / duration
       const {view, phase} = sample(linear)
       this.camera.setView(view)
-      if (predict && time >= nextPreviewAt && linear < 1 && this.motion === motion && !motion.paused) {
-        nextPreviewAt = time + 150
-        const future = ms => sample(Math.min(1, (time + ms) / duration)).view
+      if (predict && elapsed >= nextPreviewAt && linear < 1 && this.motion === motion && !motion.paused) {
+        nextPreviewAt = elapsed + 150
+        const future = ms => sample(Math.min(1, (time + ms * (slowing ? slowRate : 1)) / duration)).view
         this.onFlightPreview([future(300), future(800), sample(1).view], quality)
       }
       return {
         progress: linear,
         complete: linear >= 1,
-        detail: {phase: holding ? 'waiting_for_imagery' : phase}
+        detail: {phase: slowing ? 'waiting_for_imagery' : phase}
       }
     }, detail)
   }

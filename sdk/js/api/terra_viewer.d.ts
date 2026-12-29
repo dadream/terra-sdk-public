@@ -621,7 +621,7 @@ export interface FlyToOptions {
   prefetch?: boolean
   /** Resource scheduling preference during the flight. Defaults to balanced. */
   quality?: 'performance' | 'balanced' | 'quality'
-  /** Additional wait before staged descent for destination imagery. 0 (default) to 60000 ms. */
+  /** Maximum extra time to slow staged descent for destination imagery. 0 (default) to 60000 ms. */
   maxWaitMs?: number
 }
 export interface CameraMotionState {

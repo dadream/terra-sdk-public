@@ -7,7 +7,7 @@ description: 在桌面 Web 项目接入 Terra SDK。用于创建或迁移 Globe 
 
 先确认宿主的构建工具、部署子路径、组件生命周期和所需模式。复用项目已安装的 SDK。新装时选一种入口，核对所选发行附件和 SHA256SUMS。
 
-- 打包项目从配套的本地 `terra-sdk-0.2.3-npm.tgz` 安装 `@terra/sdk`。随包 `terra_viewer.d.ts` 是当前版本的接口依据。
+- 打包项目从配套的本地 `terra-sdk-0.2.4-npm.tgz` 安装 `@terra/sdk`。随包 `terra_viewer.d.ts` 是当前版本的接口依据。
 - 静态页面从 Web 包的 `./terra.mjs` 导入。保留同目录运行时文件，以 HTTP 服务打开 `example.html?sample=grid` 可用本地编号网格排除数据服务问题。
 - 已使用全局脚本时从 `TerraWebSdk.viewer` 取 Viewer 和输入绑定，显式传入 `workerUrl` 和 `wasmUrl`。不要再加载第二套 ESM。
 
