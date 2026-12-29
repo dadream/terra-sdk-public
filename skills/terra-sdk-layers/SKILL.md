@@ -33,9 +33,14 @@ export function switchImagery(viewer, name, origin, attribution) {
   } else throw Error('未知图源')
   viewer.imagery.setSource(source)
 }
+
+export function firstTileUrl(source) {
+  if (!source) return null
+  return source.resolveTile({level: 0, matrix: source.matrixLevelOffset ?? 0, column: 0, row: 0})
+}
 ```
 
 按实际元数据替换模板与上限。内置代理传入已配置的 HTTPS 或回环 HTTP 根地址。全局脚本的 `resolveImageryProfile` 位于 `TerraWebSdk.imagery`。
 
-- 先离线检查 `source.resolveTile({level: 0, matrix: source.matrixLevelOffset, column: 0, row: 0})`。内置 img_c 走 EPSG:4490，代理从 0 开始。img_w 是 EPSG:3857，代理从 1 开始。Blue Marble 是 EPSG:4326，从 0 开始。自建 WMTS 用 `createWmtsImagerySource` 声明实际投影、矩阵集和层号。
+- 对上面的图源用 `firstTileUrl(source)` 离线检查首级路径。仅在启用图源时解析地址，缺省矩阵偏移按 0 处理。内置 img_c 走 EPSG:4490，代理从 0 开始。img_w 是 EPSG:3857，代理从 1 开始。Blue Marble 是 EPSG:4326，从 0 开始。自建 WMTS 用 `createWmtsImagerySource` 声明实际投影、矩阵集和层号。
 - 用 `viewer.getStatus()` 区分 `requestedImageryId` 与已显示的 `imageryId`。显示 `imageryAttributions`。验证无影像、换回底图、相机保持与缺图行为，避免记录密钥和完整私有 URL。

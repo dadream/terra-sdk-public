@@ -17,7 +17,7 @@ async function example(id) {
 const {mountMap} = await example('integrate')
 await assert.rejects(mountMap({clientWidth: 0, clientHeight: 0}))
 
-const {switchImagery} = await example('layers')
+const {switchImagery, firstTileUrl} = await example('layers')
 const origin = 'http://127.0.0.1'
 let source
 const viewer = {imagery: {setSource(next) { source = next }}}
@@ -28,11 +28,12 @@ for (const [name, path] of [
   ['local-xyz', '/tiles/0/0/0.jpg']
 ]) {
   switchImagery(viewer, name, origin, 'Example')
-  const tile = {level: 0, matrix: source.matrixLevelOffset, row: 0, column: 0}
-  assert.equal(new URL(source.resolveTile(tile), origin).href, origin + path)
+  assert.equal(new URL(firstTileUrl(source), origin).href, origin + path)
 }
 switchImagery(viewer, 'none', origin)
 assert.equal(source, false)
+assert.equal(firstTileUrl(source), null)
+assert.equal(firstTileUrl({resolveTile: tile => String(tile.matrix)}), '0')
 assert.throws(() => switchImagery(viewer, 'unknown', origin))
 
 const {connectMap} = await example('interaction')
