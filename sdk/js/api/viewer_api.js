@@ -274,6 +274,8 @@ class TerraViewer {
         verticalFovRadians: this.runtime.fovRadians,
         waitForFlightSurface: (typeof TERRA_DESKTOP_WEB === 'undefined' || TERRA_DESKTOP_WEB) &&
           this.runtime.waitForInitialFlightSurface && (ready => this.runtime.waitForInitialFlightSurface(ready)),
+        onFlightPreview: (views,quality) => this.runtime.scene?.previewFlight?.(views,quality),
+        flightImageryReady: view => this.runtime.scene?.flightImageryReady?.(view) ?? true,
         onState: state => {
           // The rejected wait never acquired interaction quality. Keep
           // terrain retry ownership with the current navigation state.
@@ -281,6 +283,7 @@ class TerraViewer {
             // A direct orbit keeps the same ground under the camera. Keep
             // the local cut and its horizon ring active during the motion.
             this.fixedPivot = state.path === 'direct' && state.surfaceDistanceMeters < 1
+            if (this.runtime.scene) this.runtime.scene.flightProgress = state.mode === 'flying' ? state.progress : 0
             this.setQualityActivity('motion', !state.paused && state.mode !== 'idle' && state.mode)
           }
           this.events.emit('cameramotion', state)

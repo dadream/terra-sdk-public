@@ -16,7 +16,7 @@ const {referenceManifest, referenceTransport, noTerrain, noTerrainQuery} = requi
 const {pickDisplayedGround} = require('../terrain/pick_ground')
 const {manifestForImagerySource, globeImageryKinds, planarImageryKinds} = require('../imagery/manifest_source')
 const {createXyzImagerySource} = require('../imagery/terra_imagery_adapter')
-const {registerImageryCredits, displayedImageryCredits} = require('../imagery/imagery_credits')
+const {registerImageryCredits, displayedImageryCredits, maximumBoundLevel} = require('../imagery/imagery_credits')
 const {clamp, invariant, finiteNumber, validateManifest, validatePlanarManifest, deriveFrameBudget, noImagery,
   joinServiceUrl, replaceTemplate, isAllowedImageryUrl, redactSensitiveText, sanitizeDiagnosticDetail} = require('../core/viewer_common')
 
@@ -343,7 +343,10 @@ class LightweightViewerRuntime extends ViewCamera {
       if (flight && !wasFlight) this.eyeGround?.cancel()
       this.scene.flightActive = flight
     }
-    if (wasFlight && !flight) this.flightEnded = true
+    if (wasFlight && !flight) {
+      this.scene.stopFlightPreview?.()
+      this.flightEnded = true
+    }
     if (active) this.syncRegionalWarming(false)
     if (this.tasks.setInteractionActive) this.tasks.setInteractionActive(active, flight)
     if (active || this.paused || this.destroyed) return
@@ -653,7 +656,8 @@ class LightweightViewerRuntime extends ViewCamera {
         nodes: core.nodes, maximumNodes: limits.maximumNodes, recordBytes: core.recordBytes,
         maximumRecordBytes: limits.recordBytes, heightBytes: core.heightBytes, maximumHeightBytes: limits.heightBytes,
         pendingHeights: scene.navigation.latest?.pendingHeights ?? 0}},
-      imagery: {resident: pool?.residentCount || 0, loading: pool?.inFlightCount || 0, evictions: pool?.evictions || 0,
+      imagery: {maximumBoundLevel: maximumBoundLevel(scene.pipeline.lastPaintedCut),
+        resident: pool?.residentCount || 0, loading: pool?.inFlightCount || 0, evictions: pool?.evictions || 0,
         ...(streams ? {streams:{...streams}} : {}),
         cacheHits: plan?.residentAtPlan || 0, targetTiles: plan?.targetTiles.length || 0},
       resources, renderer: this.hal.stats()}

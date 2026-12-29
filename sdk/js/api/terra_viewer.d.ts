@@ -446,7 +446,9 @@ export interface PerformanceSnapshot {
     maximumAtomicMs: number; maximumAtomicOperation?: string
     lifetimeMaximumAtomicMs: number; lifetimeMaximumAtomicOperation?: string
   }
-  imagery?: {resident: number; loading: number; evictions: number; cacheHits: number; targetTiles: number}
+  imagery?: {resident: number; loading: number; evictions: number; cacheHits: number; targetTiles: number
+    /** Highest imagery level bound by a visible draw in the last frame, or null without imagery. */
+    maximumBoundLevel: number | null}
   navigation: {requests: number; exchanges: number; captures: number; capacityStops: number; evictions: number;
     checkpointsPublished?: number; terrainHttp200?: number; terrainHttp404?: number
     /** Native terrain storage in the last core snapshot. Independent of the HTTP queues and active LOD cut. */
@@ -611,6 +613,16 @@ export interface FlyToOptions {
   headingDegrees?: number
   nearDistanceMeters?: number
   farDistanceMeters?: number
+  /** Peak eye-to-target distance for arc and staged paths. At least both endpoint ranges. */
+  cruiseRangeMeters?: number
+  /** Interpolation within each phase. Defaults to smoothstep. */
+  easing?: 'smoothstep' | 'linear'
+  /** Request predictive imagery along the flight when supported. Defaults to true. */
+  prefetch?: boolean
+  /** Resource scheduling preference during the flight. Defaults to balanced. */
+  quality?: 'performance' | 'balanced' | 'quality'
+  /** Additional wait before staged descent for destination imagery. 0 (default) to 60000 ms. */
+  maxWaitMs?: number
 }
 export interface CameraMotionState {
   schema: 'terra.camera-motion-state.v2'
@@ -620,6 +632,10 @@ export interface CameraMotionState {
   reason: string
   path?: string
   phase?: string
+  surfaceDistanceMeters?: number
+  cruiseRangeMeters?: number
+  prefetch?: boolean
+  quality?: FlyToOptions['quality']
   /** Set while a new desktop Web viewer waits for its first supporting root submission. */
   waitingForSurface?: boolean
   /** Monotonic timestamp of that first root submission, in milliseconds. */

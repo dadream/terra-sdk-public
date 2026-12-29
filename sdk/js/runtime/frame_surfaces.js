@@ -651,9 +651,11 @@ const surfaceMethods={
     let visible=0
     for(let i=0;i<nx.resolved.length;++i){
       const d=nx.resolved[i]
-      // Keep the complete horizon resident. Only the current camera and
-      // the actual mesh bounds can reject a ring draw, never its old flag.
-      if(!nx.root&&(d.baseRing?f.intersectsBounds&&!f.intersectsBounds(d.bounds):f.visible&&!f.visible(d)))continue
+      // Fixed root images still submit the full permanent surface. Cull
+      // subdivided roots and rings by current bounds, never an old flag.
+      if(nx.root||d.baseRing){
+        if((!nx.root||nx.spec.residentRoot)&&d.bounds&&f.intersectsBounds&&!f.intersectsBounds(d.bounds))continue
+      }else if(f.visible&&!f.visible(d))continue
       for(let a=0;a<3;++a)d.origin[a]=d.anchorOrigin[a]-(f.eyeOrigin?f.eyeOrigin[a]:0)
       if(nx.spec.fade&&d.previous)d.mix=mix
       draws[visible++]=d

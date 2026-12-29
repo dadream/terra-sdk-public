@@ -96,7 +96,7 @@ class TileBindingResolver{
     else t._cf(st,qs,1)
     t._sd(st,di,d);return true
   }
-  _pk(qs,ml,tgt,ad){
+  _pk(qs,ml,tgt,ad,allowFineFallback){
     const p=this.pool,pr=qs.s
     const ok=this._resident(pr)&&cellCovers(pr,qs.c)
     if(tgt){
@@ -111,7 +111,12 @@ class TileBindingResolver{
           const c=parentCell(x,x.level-1)
           const lower=p.getResident(c.level,c.row,c.column)
           if(lower)return lower
-          if(tgt.ceiling!==undefined)return p.finestResident(qs.c,_mn(ml,tgt.ceiling))
+          if(tgt.ceiling!==undefined){
+            // The old footprint can have a complete bridge while newly
+            // exposed flight cells have only a finer tile above the root.
+            const held=p.finestResident(qs.c,_mn(ml,tgt.ceiling))
+            return allowFineFallback&&!held?.effectiveLevel?p.finestResident(qs.c,ml):held
+          }
         }
         for(let z=x.level+1;!ad&&z<=last&&z<=ml&&z<=qs.c.level;++z){
           const c=parentCell(qs.c,z)
@@ -157,7 +162,7 @@ class TileBindingResolver{
       const ck=cellId(cell.level,cell.row,cell.column)
       let cs=sb.cells.get(ck);if(!cs)sb.cells.set(ck,cs={key:ck,c:cell,s:null,ps:null,pb:null,t:-1,m:1})
       cs.seen=generation
-      const nx=t._pk(cs,_mn(ml,cap),tgt,ad)||_rf(p,cell)
+      const nx=t._pk(cs,_mn(ml,cap),tgt,ad,o.allowFineFallback)||_rf(p,cell)
       if(!nx?.handle){cs.s=null;t._cf(st,cs,1);return null}
       const pr=cs.s
       if(pr!==nx){
@@ -202,15 +207,16 @@ class TileBindingResolver{
       const org=d.worldOrigin||d.anchorOrigin||d.origin,met=typeof gm==='function'?gm(d,di):d.metric||null
       const crn=typeof o.patchCorners==='function'?o.patchCorners(d,met):d.patchCorners
       const sample={visible:true,unitError:0}
-      const evalFn=!proj||!met?()=>sample
-        :(k,c,r,cl)=>{
-            const es=_see(met,d.uvPattern,k,c,r,org,proj,ts,crn,sample)
-            if(!es.visible)return es
-            const ck=sc&&tileKey(cl)
-            if(sc&&o.settledTargets?.has(ck))es.unitError=0
-            else if((sc&&o.settledAncestors?.has(ck))||(cl.level<mx&&ra?.has(cellId(cl.level,cl.row,cl.column))))es.unitError=Infinity
-            return es
-          }
+      const evalFn=(k,c,r,cl)=>{
+        // An unclipped root still needs to descend to finer residents.
+        if(proj&&met)_see(met,d.uvPattern,k,c,r,org,proj,ts,crn,sample)
+        else sample.unitError=0
+        if(!sample.visible)return sample
+        const ck=sc&&tileKey(cl)
+        if(sc&&o.settledTargets?.has(ck))sample.unitError=0
+        else if((sc&&o.settledAncestors?.has(ck))||(cl.level<mx&&ra?.has(cellId(cl.level,cl.row,cl.column))))sample.unitError=Infinity
+        return sample
+      }
       const emitted=_ess({table,pattern:d.uvPattern,anchor:d.anchor,levelOffset:lo,maxImageryLevel:mx,
         maxSubGridDepth:msd,targetPixelError:tpe,tileSize:ts,metric:met,origin:org,
         projection:proj,corners:crn,evaluateCell:evalFn,resolveResident:pick,coalesceWholePatch:true},
@@ -329,7 +335,7 @@ class TileBindingResolver{
               const qs=st.qs[di*4+q]
               if(qs.ps&&hit(qs.ps)){t._cf(st,qs,0);m=true}
               if(qs.s&&hit(qs.s)){
-                const next=d.contextLost?null:t._pk(qs,st.maxLevel,st.target,st.allowDowngrade)
+                const next=d.contextLost?null:t._pk(qs,st.maxLevel,st.target,st.allowDowngrade,st.allowFineFallback)
                 t._as(st,di,q,next,t.nowMs(),false,st.settled);m=true
               }
             }
@@ -358,7 +364,7 @@ class TileBindingResolver{
     const pS=!st.hasSub||st.proj===proj
     // The first presentation has no prior textures to blend. Enabling
     // fades for later arrivals leaves the initial bindings unchanged.
-    const samePolicy=st.maxLevel===ml&&st.settled===sc&&st.target===tgt&&st.allowDowngrade===ad&&
+    const samePolicy=st.maxLevel===ml&&st.settled===sc&&st.target===tgt&&st.allowDowngrade===ad&&st.allowFineFallback===o.allowFineFallback&&
       st.targets===o.settledTargets&&st.ancestors===o.settledAncestors&&st.error===o.targetPixelError&&st.depth===o.maxSubGridDepth&&(!st.af||st.fade===ef)
     const current=!f&&ss&&cut.boundResidencyVersion===p.residencyVersion&&!st.dir
     const unchanged=current&&samePolicy
@@ -403,11 +409,11 @@ class TileBindingResolver{
       for(let q=0;q<4;++q){
         const qs=st.qs[di*4+q]
         if(flt&&qs.s?.state==='resident'&&qs.s.epoch===p.epoch&&!flt.some(s=>cellCovers(s,qs.c)))continue
-        if(t._as(st,di,q,t._pk(qs,ml,tgt,ad),now,ef,sc))++rb
+        if(t._as(st,di,q,t._pk(qs,ml,tgt,ad,o.allowFineFallback),now,ef,sc))++rb
       }
     }
     const fa=t._sf(st,now);st.dir=st.full=false;st.add.length=0;st.proj=proj
-    st.maxLevel=ml;st.settled=sc;st.target=tgt;st.allowDowngrade=ad
+    st.maxLevel=ml;st.settled=sc;st.target=tgt;st.allowDowngrade=ad;st.allowFineFallback=o.allowFineFallback
     if(st.hasSub)st.subPolicy={...o}
     st.targets=o.settledTargets;st.ancestors=o.settledAncestors;st.error=o.targetPixelError;st.depth=o.maxSubGridDepth;st.fade=ef
     Object.assign(cut,{boundSourceToken:p.sourceToken,boundImageryVersion:p.imageryVersion,boundEpoch:p.epoch,boundResidencyVersion:p.residencyVersion,activeFadeCount:st.af})

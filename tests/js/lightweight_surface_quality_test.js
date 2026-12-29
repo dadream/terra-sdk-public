@@ -114,6 +114,47 @@ for(let u=0;u<=.5;u+=.05) for(let v=0;u+v<=.5;v+=.05) {
   assert(first.subtiles.some(s=>s.texture.id==='t1'))
   resolver.destroy()
   pool.retireTile(detail,'replaced')
+  // Fallback terrain must cover the globe, including the parts outside the
+  // last local view. A sparse descendant affects only its own source cell.
+  {
+    const {nativeEvenLayout}=require('../../sdk/js/terrain/quadrant_mesh')
+    const {evenPatternUv}=require('../../sdk/js/terrain/subtile_index_table')
+    const buffers=nativeEvenLayout(evenPatternUv(0,64),0,64)
+    const meshes=new Map([['n0',{value:{buffers}}],['0',{value:{buffers:layout}}]])
+    Object.assign(scene,{preferVisible:true,maxSubGridDepth:3,_pf:0,_cwr:new WeakMap(),_tc:new Set(),
+      tileResolver:new TileBindingResolver({pool,adapter:scene.adapter})})
+    scene._bindP(pool)
+    const rootCapture={...capture,draws:[{...fragment,anchor:[0,0,2]}]}
+    const spec=finish(scene.build(rootCapture,meshes,true,2))
+    const draw={...spec.draws[0],bindings:quadrants(spec)}
+    assert(draw.bindings.every(b=>b.texture.id==='r1'),'Staging only requires pinned roots')
+    const root=scene.pipeline.rootCut={root:true,state:'displayed',spec,resolved:[draw],pinnedByName:new Map()}
+    scene.pipeline.rootForImages=()=>scene.pipeline.rootCut
+    scene._resB(root,{time:0})
+    const release=spec.release
+    const fine=pool.admitTile({level:4,row:1,column:18,handle:{id:'fine'}}).slot
+    scene._resB(root,{time:1})
+    const slices=draw.subtiles
+    assert(slices?.length>1)
+    assert.equal(slices.reduce((total,s)=>total+s.count,0),buffers.indices.length)
+    assert.deepEqual(Array.from(slices.find(s=>s.texture===fine.handle).rect),[8,8,-2,-1])
+    assert(slices.every(s=>s.texture===fine.handle||s.texture.id==='r1'&&s.rect.join('/')==='0.5/0.5/0/0'))
+    assert(root.pinnedByName.has(fine.textureKey))
+    assert.equal(scene.tileResolver.activeFadeCount,0)
+    scene._prune()
+    pool.retireTile(fine,'replaced')
+    assert(!root.pinnedByName.has(fine.textureKey))
+    assert(draw.bindings.every(b=>b.texture.id==='r1'))
+    assert.equal(draw.subtiles.length,1)
+    assert.equal(draw.subtiles[0].texture.id,'r1')
+    scene._resB(root,{time:2})
+    assert.strictEqual(spec.release,release,'Returning to the root must reuse its resolver registration')
+    spec.release()
+    assert.equal(scene.tileResolver.stats().trackedCuts,0)
+    scene._us()
+    scene.tileResolver.destroy()
+    scene.pipeline.rootCut=null
+  }
   scene._st = null
   // A source switch followed by an immediate pullback must not treat a
   // single shared ancestor as the last completed local footprint.

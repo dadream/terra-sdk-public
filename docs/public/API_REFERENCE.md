@@ -1,4 +1,4 @@
-# TerraViewer API · 桌面 Web 0.2.2
+# TerraViewer API · 桌面 Web 0.2.3
 
 [快速上手](QUICKSTART.md) · [架构](ARCHITECTURE.md) · [数据与影像](DATA_AND_IMAGERY.md) · [发行说明](RELEASE_NOTES.md)
 
@@ -60,6 +60,42 @@ canvas.addEventListener('click', onClick)
 | `viewer.pause / resume / resize` | 处理后台、恢复、尺寸及 DPR 变化 |
 | `viewer.destroy()` | 解除宿主事件与输入绑定后调用并等待完成。调用方负责取消自身的异步加载 |
 
+## 相机飞行
+
+在 Globe 环绕视图中调用 `viewer.camera.flyTo(coordinate, options)`。坐标为 `[经度, 纬度, 高程]`，省略高程时取 0 米。希望围绕山地地标转动时，优先使用已知地面高程。下例从当前视角飞往正定县，先过渡到俯视巡航，再下降到距目标 32 km 的斜视视角。
+
+```js
+viewer.camera.flyTo([114.565135, 38.145693, 74], {
+  path: 'staged', durationMs: 4000,
+  rangeMeters: 32000, tiltDegrees: 15, headingDegrees: 0,
+  cruiseRangeMeters: 800000, easing: 'smoothstep',
+  prefetch: true, quality: 'balanced', maxWaitMs: 500
+})
+```
+
+`path` 默认为 `'auto'`。SDK 以起点和终点两个观察目标的球面距离选择路径，沿球面大圆插值。也可直接指定下列路径。表中 `d` 以千米计，时长单位为秒。
+
+| 路径 | 默认距离范围 | 运动方式 | 省略 `durationMs` 时的时长 |
+| --- | --- | --- | --- |
+| `direct` | d ≤ 50 | 移动时直接过渡到目标距离 | 0.8 + d / 50，上限 2.5 |
+| `arc` | 50 < d < 300 | 移动中拉远，再向目的地靠近 | 2 + d / 150，上限 5 |
+| `staged` | d ≥ 300 | 前 25% 拉远到俯视，中间 50% 巡航，最后 25% 下降 | 4.5 + d / 250，上限 9 |
+
+| 选项 | 默认值与限制 |
+| --- | --- |
+| `nearDistanceMeters`、`farDistanceMeters` | 自动路径的两个分界值，默认 50000 和 300000 米。两者相等时，恰在分界处选 `staged` |
+| `durationMs` | 可指定 0–60000 毫秒，0 立即到达。冷启动等待首个根地形提交、暂停及可选的影像等待另计 |
+| `rangeMeters`、`tiltDegrees`、`headingDegrees` | 到达时眼点到目标的距离、倾角和朝向，默认 12000 米、45° 和 0°。倾角 0° 为俯视，上限 89.5° |
+| `cruiseRangeMeters` | 指定 `arc` 的峰值距离或 `staged` 的巡航距离，至少取起终点距离中的较大值。省略时自动估算。与 `rangeMeters` 一样，取值为 0.1 米至球半径的 19 倍 |
+| `easing` | 默认 `'smoothstep'` 在各段先加速再减速。可选 `'linear'` 使用线性插值 |
+| `prefetch` | 默认 `true`。在支持的全球图源上尝试提前加载沿途和目的地影像。设为 `false` 仍会加载当前视野所需的瓦片 |
+| `quality` | 预测请求预算由低到高为 `'performance'`、`'balanced'`（默认）、`'quality'`。可用内存、并发和图源层级仍限制实际画质 |
+| `maxWaitMs` | 默认 0。仅 `staged` 支持在下降前等待目的地中心的基础影像，最多增加 60000 毫秒。达到时限即继续下降，即使周围影像仍在细化 |
+
+示例的动画时长为 4 秒，下降前最多额外等待 0.5 秒。通过 `camera.getMotionState()` 或 `cameramotion` 事件读取实际 `path`、`phase` 和 `progress`。等待影像时 `phase` 为 `waiting_for_imagery`，进度保持在 0.75。使用 `pauseMotion()`、`resumeMotion()`、`stopMotion()` 控制飞行。
+
+`flyTo` 调用后立即返回。逐站飞行时，在 `reason === 'flying_complete'` 后再启动下一站。中途调用新的 `flyTo` 会替换当前飞行。若要沿连续折线匀速前进并跟随路线朝向，可用 `camera.playRoute(coordinates, options)`。
+
 ## 进度、限制和错误
 
 `statechange` 通知宿主重新读取状态。卸载前用同一函数调用 `off`。
@@ -79,5 +115,7 @@ renderStatus()
 ```
 
 `statusElement` 为宿主提供的状态文本节点。`coverage.available` 表示已有完整覆盖，`coverage.current` 表示准备和显示的视图已与请求一致。`camera.arrived` 表示飞行完成。切换图源时应以 `getStatus().imageryAttributions` 显示实际署名。
+
+检查飞行中的纹理时，读取 `viewer.diagnostics.snapshot().imagery?.maximumBoundLevel`。它给出最近一帧可见绘制绑定的最高影像层级，无可用结果时为 `null`。某个区域已绑定高等级瓦片时，其他区域仍可能使用粗略影像。整幅视图的精度以 `scene.imagery.targetMet` 为准。
 
 加载中查看 `waitingReasons`。`settled` 表示当前没有待完成的工作且没有场景错误，达到来源或资源上限也可能进入此状态。需要最终精度时检查 `ready`，并处理 `source-limited`、`capacity-limited`、`degraded` 和 `failed`，避免无限等待。通过 `limitationReasons`、`terrain.targetMet` 和 `imagery.targetMet` 定位原因。网络恢复后可调用 `viewer.retryFailed()`。只记录必要状态和错误分类，分享前按[凭据和诊断说明](DATA_AND_IMAGERY.md#鉴权署名和故障排查)脱敏。

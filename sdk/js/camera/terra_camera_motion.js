@@ -180,6 +180,8 @@ class TerraCameraMotionController {
     this.cancelFrame = value.cancelFrame
     this.now = value.now
     this.waitForFlightSurface = value.waitForFlightSurface
+    this.onFlightPreview = value.onFlightPreview
+    this.flightImageryReady = value.flightImageryReady
     this.onState = typeof value.onState === 'function' ? value.onState : null
     this.motion = null
     this.frameId = null
@@ -343,16 +345,29 @@ class TerraCameraMotionController {
       ? defaultDuration
       : clamp(finiteNumber(settings.durationMs,
         'Fly-to duration'), 0, 60000)
+    const easing = settings.easing === undefined ? 'smoothstep' : settings.easing
+    invariant(easing === 'smoothstep' || easing === 'linear', 'Fly-to easing is unsupported')
+    const ease = easing === 'smoothstep' ? smoothstep : t => t
+    const quality = settings.quality === undefined ? 'balanced' : settings.quality
+    invariant(['performance', 'balanced', 'quality'].includes(quality), 'Fly-to quality is unsupported')
+    const prefetch = settings.prefetch === undefined ? true : settings.prefetch
+    invariant(typeof prefetch === 'boolean', 'Fly-to prefetch must be a boolean')
+    const maxWait = settings.maxWaitMs === undefined ? 0 :
+      clamp(finiteNumber(settings.maxWaitMs, 'Fly-to imagery wait'), 0, 60000)
     const angle = surfaceDistance / this.radius
     const fitHeight = this.radius * Math.sin(Math.min(Math.PI, angle) / 2) /
       Math.tan(this.verticalFovRadians / 2) * 1.25
-    const apexHeight = Math.max(startHeight, targetHeight,
-      path === 'staged'
-        ? Math.min(this.radius * 4, Math.max(120000, fitHeight))
-        : Math.min(500000, Math.max(3000, surfaceDistance * 0.45)))
+    const defaultCruise = path === 'staged'
+      ? Math.min(this.radius * 4, Math.max(120000, fitHeight))
+      : Math.min(500000, Math.max(3000, surfaceDistance * 0.45))
+    const cruise = settings.cruiseRangeMeters === undefined ? defaultCruise :
+      cameraRange(settings.cruiseRangeMeters, this.radius, 'Fly-to cruise range')
+    const apexHeight = Math.max(startHeight, targetHeight, cruise)
     const headingDelta = wrapDegrees(targetHeading - start.headingDegrees)
     const detail = {
       path,
+      quality,
+      prefetch,
       phase: path === 'staged' ? 'ascend' : path,
       surfaceDistanceMeters: surfaceDistance,
       cruiseRangeMeters: apexHeight
@@ -366,8 +381,9 @@ class TerraCameraMotionController {
       return
     }
 
-    this.start('flying', (elapsed) => {
-      const linear = clamp(elapsed / duration, 0, 1)
+    // A prediction must use exactly the pose the camera will submit later,
+    // without advancing the motion clock or changing the displayed camera.
+    const sample = linear => {
       let target
       let height
       let heading
@@ -375,14 +391,14 @@ class TerraCameraMotionController {
       let phase = path
       if (path === 'staged') {
         if (linear < 0.25) {
-          const phaseProgress = smoothstep(linear / 0.25)
+          const phaseProgress = ease(linear / 0.25)
           target = startCoordinate
           height = startHeight + (apexHeight - startHeight) * phaseProgress
           heading = start.headingDegrees
           tilt = start.tiltDegrees * (1 - phaseProgress)
           phase = 'ascend'
         } else if (linear < 0.75) {
-          const phaseProgress = smoothstep((linear - 0.25) / 0.5)
+          const phaseProgress = ease((linear - 0.25) / 0.5)
           target = interpolateCoordinate(startCoordinate, coordinate,
             phaseProgress)
           height = apexHeight
@@ -390,7 +406,7 @@ class TerraCameraMotionController {
           tilt = 0
           phase = 'cruise'
         } else {
-          const phaseProgress = smoothstep((linear - 0.75) / 0.25)
+          const phaseProgress = ease((linear - 0.75) / 0.25)
           target = coordinate
           height = apexHeight + (targetHeight - apexHeight) * phaseProgress
           heading = start.headingDegrees + headingDelta
@@ -398,22 +414,50 @@ class TerraCameraMotionController {
           phase = 'descend'
         }
       } else {
-        const t = smoothstep(linear)
+        const t = ease(linear)
         target = interpolateCoordinate(startCoordinate, coordinate, t)
         height = path === 'arc'
           ? (t < 0.5
-            ? startHeight + (apexHeight - startHeight) * smoothstep(t * 2)
+            ? startHeight + (apexHeight - startHeight) * ease(t * 2)
             : apexHeight + (targetHeight - apexHeight) *
-              smoothstep((t - 0.5) * 2))
+              ease((t - 0.5) * 2))
           : startHeight + (targetHeight - startHeight) * t
         heading = start.headingDegrees + headingDelta * t
         tilt = start.tiltDegrees + (targetTilt - start.tiltDegrees) * t
       }
-      this.camera.setView(cameraPose(start, target, height, heading, tilt))
+      return {view: cameraPose(start, target, height, heading, tilt), phase}
+    }
+
+    const predict = prefetch && typeof this.onFlightPreview === 'function' &&
+      !(path === 'direct' && surfaceDistance < 1)
+    const descentAt = duration * 0.75
+    let checkpoint = path === 'staged' && maxWait > 0 && typeof this.flightImageryReady === 'function'
+      ? sample(0.75).view : null
+    let holding = false, delay = 0, nextPreviewAt = 0
+    this.start('flying', elapsed => {
+      const motion = this.motion
+      // Use the pause-adjusted animation clock. Never restart a completed
+      // wait if the next frame loses coverage or another tile is requested.
+      if (checkpoint && elapsed >= descentAt) {
+        const spent = elapsed - descentAt
+        const wait = spent < maxWait && !this.flightImageryReady(checkpoint)
+        if (wait || holding) delay = Math.min(spent, maxWait)
+        if (!wait) checkpoint = null
+        holding = wait
+      }
+      const time = holding ? descentAt : elapsed - delay
+      const linear = holding ? 0.75 : clamp(time / duration, 0, 1)
+      const {view, phase} = sample(linear)
+      this.camera.setView(view)
+      if (predict && time >= nextPreviewAt && linear < 1 && this.motion === motion && !motion.paused) {
+        nextPreviewAt = time + 150
+        const future = ms => sample(Math.min(1, (time + ms) / duration)).view
+        this.onFlightPreview([future(300), future(800), sample(1).view], quality)
+      }
       return {
         progress: linear,
         complete: linear >= 1,
-        detail: { phase }
+        detail: {phase: holding ? 'waiting_for_imagery' : phase}
       }
     }, detail)
   }

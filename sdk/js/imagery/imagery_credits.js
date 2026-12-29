@@ -12,11 +12,7 @@ function registerImageryCredits(token, source) {
     resolve: source?.getAttributions})
 }
 
-function displayedImageryCredits(cut, requested, presentation) {
-  const source = credits.get(cut?.spec?.images || requested)
-  if (!source?.resolve || !cut) return source?.names || empty
-  const cached = presentation && byPresentation.get(presentation)
-  if (cached?.source === source) return cached.names
+function displayedKeys(cut) {
   const keys = new Set()
   function collect(rows) {
     if (rows) for (const row of rows) {
@@ -34,8 +30,27 @@ function displayedImageryCredits(cut, requested, presentation) {
       if (draw.mix !== 1) collect(draw.previous)
     }
   }
+  return keys
+}
+
+function maximumBoundLevel(cut) {
+  if (!cut) return null
+  let level = null
+  for (const key of displayedKeys(cut)) {
+    const fields = key.split('/')
+    if (fields[0] === 'imagery' && fields.length === 5 && Number.isInteger(+fields[2]))
+      level = Math.max(level ?? 0, +fields[2])
+  }
+  return level
+}
+
+function displayedImageryCredits(cut, requested, presentation) {
+  const source = credits.get(cut?.spec?.images || requested)
+  if (!source?.resolve || !cut) return source?.names || empty
+  const cached = presentation && byPresentation.get(presentation)
+  if (cached?.source === source) return cached.names
   const tiles = []
-  for (const key of keys) {
+  for (const key of displayedKeys(cut)) {
     const fields = key.split('/')
     if (fields[0] === 'imagery' && fields.length === 5)
       tiles.push({level: +fields[2], row: +fields[3], column: +fields[4]})
@@ -45,4 +60,4 @@ function displayedImageryCredits(cut, requested, presentation) {
   return names
 }
 
-module.exports = {registerImageryCredits, displayedImageryCredits}
+module.exports = {registerImageryCredits, displayedImageryCredits, maximumBoundLevel}
