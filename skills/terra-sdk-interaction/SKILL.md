@@ -7,7 +7,7 @@ description: 在 Terra SDK 桌面 Web Viewer 中开发相机运动、点击拾�
 
 先明确用户需要的是当前画面、驻留高程或主动下载查询。以项目中实际的 `terra_viewer.d.ts` 和 Viewer 实例为准。
 
-- Globe 使用经度、纬度，Planar 使用数据集本地 x、y。Globe 飞行示例为 `viewer.camera.flyTo([116.4, 39.9], {rangeMeters: 220000, durationMs: 1500})`，距离从相机到目标。飞行结束看 `viewer.getSceneState().camera.arrived`。
+- Globe 使用经度、纬度，Planar 使用数据集本地 x、y。Globe 飞行示例为 `viewer.camera.flyTo([116.4, 39.9], {rangeMeters: 220000, durationMs: 1500})`，距离从相机到目标。连续地点导览用 `const result = await viewer.camera.flyTo(center, {altitudeMode: 'surface'})`，仅在 `result.status === 'arrived'` 时展示详情。需要等待画面稳定时保留飞行句柄并调用其 `whenSettled()`。
 - `pickGround` 命中最后提交画面的最近可见地表。使用画布相对 CSS 像素，避免再乘 DPR。以下假设画布无边框、无 CSS 缩放。同步拾取可能等待 GPU，优先响应点击。
 - 坐标采样当前几何用 `sampleRenderedSurface`。只读驻留地形用 `await viewer.sampleTerrain(coordinate)`。允许网络时用 `await viewer.queryTerrain(coordinate, {signal})`，切换和销毁前中止请求并处理拒绝。空高度、参考球面和真实零高程要分开显示。采样间距不能代替垂直精度。
 

@@ -12,6 +12,7 @@ const {
 const { TerraInteractionController } = require(
   '../interaction/terra_interaction_controller')
 const { TerraCameraMotionController } = require('../camera/terra_camera_motion')
+const { CameraFlights } = require('../camera/camera_flights')
 const { sceneState } = require('../runtime/scene_state')
 
 const MAXIMUM_POIS = 256
@@ -276,10 +277,11 @@ class TerraViewer {
           this.runtime.waitForInitialFlightSurface && (ready => this.runtime.waitForInitialFlightSurface(ready)),
         onFlightPreview: (views,quality) => this.runtime.scene?.previewFlight?.(views,quality),
         flightImageryReady: view => this.runtime.scene?.flightImageryReady?.(view) ?? true,
-        onState: state => {
+        onState: (state, error) => {
+          this.flights.onState(state, error)
           // The rejected wait never acquired interaction quality. Keep
           // terrain retry ownership with the current navigation state.
-          if (!state.waitingForSurface && state.reason !== 'surface_failed') {
+          if (!state.waitingForSurface && state.phase !== 'waiting_for_terrain' && state.reason !== 'surface_failed') {
             // A direct orbit keeps the same ground under the camera. Keep
             // the local cut and its horizon ring active during the motion.
             this.fixedPivot = state.path === 'direct' && state.surfaceDistanceMeters < 1
@@ -290,13 +292,16 @@ class TerraViewer {
         }
       }))
       : null
+    this.flights = this.motionController && new CameraFlights(this, error => viewerError('camera_failed', error))
     this.camera = this.createCameraFacade()
     const interactionOptions = Object.assign({}, this.options.interaction, {
       requestFrame: (callback, inputTime) => this.runtime.frameClock.request('input', callback, inputTime),
       cancelFrame: handle => this.runtime.frameClock.cancel(handle),
       now: () => this.runtime.frameClock.now()
     })
-    this.interactionController = new TerraInteractionController(this.camera,
+    this.interactionController = new TerraInteractionController({
+      ...this.camera, cancelAnimation: () => this.cancelCameraAnimation('interaction')
+    },
       Object.assign(interactionOptions, {
       rotateEnabled: !this.options.interaction ||
         this.options.interaction.rotateEnabled !== false,
@@ -420,14 +425,19 @@ class TerraViewer {
     }
   }
 
+  cancelCameraAnimation(reason) {
+    const stopped = this.flights?.stop(reason)
+    if (this.runtime.walkController) this.runtime.walkController.cancel()
+    return this.runtime.cancelAnimation() || !!stopped
+  }
+
   createCameraFacade() {
-    const cancelMotion = () => {
-      if (this.motionController) this.motionController.stop('interaction')
-    }
-    const startMotion = (callback) => {
+    const cancelMotion = () => this.flights?.stop('programmatic')
+    const startMotion = (callback, signal) => {
       invariant(this.motionController,
         'Camera motion is only available in globe mode')
-      this.runtime.cancelAnimation()
+      invariant(!this.destroyed, 'Viewer is destroyed')
+      if (!signal?.aborted) this.runtime.cancelAnimation()
       invariant(this.runtime.getView().schema !== 'terra.eye-view.v1',
         'Orbit motions require an orbit view; use camera.setView to select it')
       return callback()
@@ -482,7 +492,7 @@ class TerraViewer {
             longitudeDegrees: 0,
             latitudeDegrees: 0
           }
-          return this.motionController.flyTo([
+          return this.flights.flyTo([
             target.longitudeDegrees,
             target.latitudeDegrees,
             0
@@ -492,30 +502,23 @@ class TerraViewer {
             headingDegrees: 0,
             path: 'auto'
           }, options || {}))
-        })),
-      cancelAnimation: () => {
-        cancelMotion()
-        if (this.runtime.walkController) this.runtime.walkController.cancel()
-        return this.runtime.cancelAnimation()
-      },
+        }, options?.signal)),
+      cancelAnimation: () => this.cancelCameraAnimation('cancelled'),
       applyInteraction: (change, continuousWheel = false) => viewerCall('invalid_interaction', () => {
-        cancelMotion()
+        this.flights?.stop('interaction')
         return this.runtime.applyInteraction(change, continuousWheel)
       }),
-      flyTo: (coordinate, options) => viewerCall('invalid_camera_motion', () =>
-        startMotion(() => this.motionController.flyTo(coordinate, options))),
+      flyTo: (target, options) => viewerCall('invalid_camera_motion', () =>
+        startMotion(() => this.flights.flyTo(target, options), options?.signal)),
       startOrbit: (coordinate, options) => viewerCall(
         'invalid_camera_motion', () => startMotion(() =>
           this.motionController.startOrbit(coordinate, options))),
       playRoute: (coordinates, options) => viewerCall(
         'invalid_camera_motion', () => startMotion(() =>
           this.motionController.playRoute(coordinates, options))),
-      pauseMotion: () => this.motionController
-        ? this.motionController.pause() : false,
-      resumeMotion: () => this.motionController
-        ? this.motionController.resume() : false,
-      stopMotion: () => this.motionController
-        ? this.motionController.stop('stopped') : false,
+      pauseMotion: () => this.flights ? this.flights.pause(true) : false,
+      resumeMotion: () => this.flights ? this.flights.pause(false) : false,
+      stopMotion: () => this.flights ? this.flights.stop('stopped') : false,
       getMotionState: () => this.motionController
         ? this.motionController.state() : null
     }
@@ -777,7 +780,7 @@ class TerraViewer {
     const padding = options && options.paddingPixels !== undefined
       ? finiteNumber(options.paddingPixels, 'Route padding') : 24
     invariant(padding >= 0, 'Route padding must be non-negative')
-    const current = this.camera.getView()
+    const current = {schema: 'terra.view-state.v2', mode: this.mode}
     if (this.mode === 'planar') {
       const xs = this.route.coordinates.map((item) => item[0])
       const ys = this.route.coordinates.map((item) => item[1])
@@ -902,6 +905,7 @@ class TerraViewer {
     if (this.destroyed) return this.closing
     this.destroyed = true
     this.surfaceCache = null
+    this.flights?.stop('destroyed')
     this.interactionController.destroy()
     if (this.motionController) this.motionController.destroy()
     this.events.clear()

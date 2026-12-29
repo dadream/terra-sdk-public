@@ -346,8 +346,11 @@ export interface ViewerCreateOptions {
 }
 
 export interface CameraApi {
-  flyTo(coordinate: [number, number] | [number, number, number], options?: FlyToOptions): void
-  showGlobe(options?: FlyToOptions): void
+  /** Both the current camera and any supplied orbit view must be in globe orbit mode.
+   * Explicit options override the destination view's range, heading and tilt. */
+  flyTo(target: [number, number] | [number, number, number] | OrbitViewState,
+    options?: FlyToOptions): CameraFlightHandle
+  showGlobe(options?: FlyToOptions): CameraFlightHandle
   startOrbit(coordinate: [number, number] | [number, number, number], options?: {
     rangeMeters?: number; tiltDegrees?: number; speedDegreesPerSecond?: number;
     direction?: 'clockwise' | 'counterclockwise'}): void
@@ -490,7 +493,7 @@ export class TerraViewer {
   clearPois(): void
   setRoute(value: RouteValue): void
   clearRoute(): void
-  getRouteView(options?: { paddingPixels?: number }): ViewState
+  getRouteView(options?: { paddingPixels?: number }): OrbitViewState
   /** Read resident CBDAM heights; no fetch or display-cut dependency. */
   sampleTerrain(coordinate: [number, number] |
     [number, number, number]): Promise<TerrainSample>
@@ -604,7 +607,34 @@ export function createWmtsImagerySource(options: ImagerySourceOptions & {
   texture?: never
 })): ImagerySource
 
+export interface CameraFlightResult {
+  readonly flightId: number
+  readonly status: 'arrived' | 'aborted' | 'cancelled' | 'interaction' | 'programmatic' | 'replaced' | 'destroyed' | 'failed'
+  /** Camera motion reason, including flying_complete on arrival. */
+  readonly reason: string
+  readonly error?: TerraViewerError
+}
+export type CameraFlightSettlement = Omit<CameraFlightResult, 'status'> & {
+  readonly status: Exclude<CameraFlightResult['status'], 'arrived'> | 'settled' | 'timeout'
+  readonly scene?: SceneState
+}
+/** Awaiting the handle reports animation completion. Interruption and runtime
+ * failure resolve with a status. Invalid arguments still throw synchronously. */
+export interface CameraFlightHandle extends PromiseLike<CameraFlightResult> {
+  readonly flightId: number
+  cancel(): boolean
+  /** Wait up to 10000 ms by default, measured from this call. Timing out leaves
+   * the camera alone. A settled scene can still have quality limitations. */
+  whenSettled(options?: {timeoutMs?: number}): Promise<CameraFlightSettlement>
+}
+
 export interface FlyToOptions {
+  /** Default absolute. Surface adds the supplied height to terrain at the
+   * destination, falling back to the rendered surface and then zero. */
+  altitudeMode?: AltitudeMode
+  /** Terrain query budget, 0..120000 ms. Default 350. Zero skips the query. */
+  surfaceTimeoutMs?: number
+  signal?: TerrainQueryOptions['signal']
   path?: 'auto' | 'direct' | 'arc' | 'staged'
   durationMs?: number
   /** Eye-to-target distance, not altitude. */
@@ -626,6 +656,7 @@ export interface FlyToOptions {
 }
 export interface CameraMotionState {
   schema: 'terra.camera-motion-state.v2'
+  flightId?: number
   mode: 'idle' | 'flying' | 'orbiting' | 'route-playing'
   paused: boolean
   progress: number
@@ -648,7 +679,7 @@ export interface SceneState {
   status: 'loading' | 'refining' | 'ready' | 'source-limited' | 'capacity-limited' | 'degraded' | 'inactive' | 'failed'
   ready: boolean
   settled: boolean
-  camera: {mode: string; paused: boolean; progress: number; arrived: boolean; reason: string}
+  camera: {flightId?: number; mode: string; paused: boolean; progress: number; arrived: boolean; reason: string}
   coverage: {available: boolean; current: boolean}
   terrain: {targetMet: boolean; error?: number | null; target?: number}
   imagery: {targetMet: boolean; errorPixels?: number | null; targetPixels?: number;

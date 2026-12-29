@@ -6,7 +6,7 @@
 
 ## 先看地球
 
-如果已有 `terra-sdk-0.2.4-web.tar.gz`，在空目录解压，进入包含 `example.html` 的目录，执行以下命令。
+如果已有 `terra-sdk-0.3.0-web.tar.gz`，在空目录解压，进入包含 `example.html` 的目录，执行以下命令。
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1
@@ -42,7 +42,7 @@ npm start
 
 ## 使用 Agent Skills
 
-解压 `terra-sdk-0.2.4-skills.tar.gz`，让智能体读取任务对应的 SKILL.md，或按[安装说明](docs/public/QUICKSTART.md#让智能体协助开发)安装到技能目录。Skills 包含离线文档，运行应用时另选 Web 或 npm 包。需要修改 SDK 时，从本仓检出相应的发行标签。
+解压 `terra-sdk-0.3.0-skills.tar.gz`，让智能体读取任务对应的 SKILL.md，或按[安装说明](docs/public/QUICKSTART.md#让智能体协助开发)安装到技能目录。Skills 包含离线文档，运行应用时另选 Web 或 npm 包。需要修改 SDK 时，从本仓检出相应的发行标签。
 
 | 技能 | 适用任务 |
 | --- | --- |
@@ -53,7 +53,7 @@ npm start
 ## 在应用中安装
 
 ```sh
-npm install ./terra-sdk-0.2.4-npm.tgz
+npm install ./terra-sdk-0.3.0-npm.tgz
 ```
 
 ```js
@@ -78,4 +78,4 @@ async function closeMap() {
 - [API 手册](docs/public/API_REFERENCE.md)
 - [数据与影像接入](docs/public/DATA_AND_IMAGERY.md)
 - [架构](docs/public/ARCHITECTURE.md)
-- [桌面 0.2.4 支持范围与已知性能限制](docs/public/RELEASE_NOTES.md)
+- [桌面 0.3.0 支持范围与已知性能限制](docs/public/RELEASE_NOTES.md)

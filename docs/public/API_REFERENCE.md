@@ -1,4 +1,4 @@
-# TerraViewer API · 桌面 Web 0.2.4
+# TerraViewer API · 桌面 Web 0.3.0
 
 [快速上手](QUICKSTART.md) · [架构](ARCHITECTURE.md) · [数据与影像](DATA_AND_IMAGERY.md) · [发行说明](RELEASE_NOTES.md)
 
@@ -62,7 +62,7 @@ canvas.addEventListener('click', onClick)
 
 ## 相机飞行
 
-在 Globe 环绕视图中调用 `viewer.camera.flyTo(coordinate, options)`。坐标为 `[经度, 纬度, 高程]`，省略高程时取 0 米。希望围绕山地地标转动时，优先使用已知地面高程。下例从当前视角飞往正定县，先过渡到俯视巡航，再下降到距目标 32 km 的斜视视角。
+在 Globe 环绕视图中调用 `viewer.camera.flyTo(target, options)`。目标可以是 `[经度, 纬度, 高程?]`，也可以是 Globe 环绕视角，例如保存的 `camera.getView()` 或 `viewer.getRouteView()` 结果。传入视角时沿用其中的距离、朝向和倾角，显式选项优先。平面和第一人称视图不支持飞行。下例从当前视角飞往正定县，先过渡到俯视巡航，再下降到距目标 32 km 的斜视视角。
 
 ```js
 viewer.camera.flyTo([114.565135, 38.145693, 74], {
@@ -83,6 +83,9 @@ viewer.camera.flyTo([114.565135, 38.145693, 74], {
 
 | 选项 | 默认值与限制 |
 | --- | --- |
+| `altitudeMode` | 默认 `'absolute'`，坐标高程默认为 0 米。`'surface'` 把高程作为离地偏移量，飞行前查询落点地形。缺测或超时时使用已渲染表面高程，再缺测取 0 米。只计算终点，不检测沿途障碍 |
+| `surfaceTimeoutMs` | 默认 350 毫秒，范围 0–120000。设为 0 时跳过主动查询。准备期间 `phase` 为 `waiting_for_terrain`，这段时间另计。迟到的查询结果不会修改飞行轨迹 |
+| `signal` | 可选的 `AbortSignal`，可中止准备或运动中的飞行。已中止的信号不会替换现有飞行 |
 | `nearDistanceMeters`、`farDistanceMeters` | 自动路径的两个分界值，默认 50000 和 300000 米。两者相等时，恰在分界处选 `staged` |
 | `durationMs` | 可指定 0–60000 毫秒，0 立即到达。冷启动等待首个根地形提交、暂停及可选的影像等待另计 |
 | `rangeMeters`、`tiltDegrees`、`headingDegrees` | 到达时眼点到目标的距离、倾角和朝向，默认 12000 米、45° 和 0°。倾角 0° 为俯视，上限 89.5° |
@@ -94,7 +97,28 @@ viewer.camera.flyTo([114.565135, 38.145693, 74], {
 
 示例的动画时长为 4 秒，下降最多额外用时 0.5 秒。通过 `camera.getMotionState()` 或 `cameramotion` 事件读取实际 `path`、`phase` 和 `progress`。缓降时 `phase` 为 `waiting_for_imagery`，进度继续增加，影像就绪后恢复正常速度。使用 `pauseMotion()`、`resumeMotion()`、`stopMotion()` 控制飞行。
 
-`flyTo` 调用后立即返回。逐站飞行时，在 `reason === 'flying_complete'` 后再启动下一站。中途调用新的 `flyTo` 会替换当前飞行。若要沿连续折线匀速前进并跟随路线朝向，可用 `camera.playRoute(coordinates, options)`。
+### 抵达、取消与场景稳定
+
+`flyTo` 和 `showGlobe` 立即返回 `CameraFlightHandle`。每次请求在当前 Viewer 中有唯一的 `flightId`，可与 `cameramotion`、`getMotionState()` 和 `getSceneState().camera` 关联。调用 `handle.cancel()` 只取消这一次尚未抵达的飞行，返回是否成功取消。中途调用新的 `flyTo` 会替换上一站。
+
+```js
+async function visit(viewer, stops, signal) {
+  for (const center of stops) {
+    const flight = viewer.camera.flyTo(center, {
+      altitudeMode: 'surface', rangeMeters: 32000, tiltDegrees: 15, signal
+    })
+    const result = await flight
+    if (result.status !== 'arrived') return result
+    // 到达后可以展示地点详情。需要等地形和影像稳定时再执行下一步。
+    const end = await flight.whenSettled({timeoutMs: 5000})
+    if (end.status !== 'settled' || !end.scene.ready) return end
+  }
+}
+```
+
+`await flight` 返回含 `flightId`、`status`、`reason` 的结果。正常抵达为 `arrived`，原因为 `flying_complete`。其他状态包括手势打断 `interaction`、程序接管 `programmatic`、后续运动替换 `replaced`、主动取消 `cancelled`、信号中止 `aborted`、销毁 `destroyed` 和运行失败 `failed`。失败时可读取 `error`。参数错误仍同步抛出，运行中的取消或失败通过结果返回。
+
+`whenSettled()` 从调用时开始计时，默认 10000 毫秒，范围 0–120000。返回 `settled` 时，检查 `scene.ready` 确认精度是否达标。超时返回 `timeout`，不停止相机。等待时切换视角会收到对应的中断结果，已抵达的飞行结果保持不变。若要沿连续折线匀速前进并跟随路线朝向，可用 `camera.playRoute(coordinates, options)`。
 
 ## 进度、限制和错误
 

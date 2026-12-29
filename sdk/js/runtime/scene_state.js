@@ -54,6 +54,7 @@ function sceneState(state) {
     limitations.length ? 'degraded' : covered ? 'refining' : 'loading',
   ready, settled: !state.error && !waiting.length,
   camera: {mode: motion.mode, paused: Boolean(motion.paused), progress: motion.progress || 0,
+    ...(motion.flightId ? {flightId: motion.flightId} : {}),
     arrived: motion.reason === 'flying_complete', reason: motion.reason || ''},
   coverage: {available: covered, current},
   terrain: {targetMet: terrainMet, error: resources.achievedLodError, target: resources.requestedLodThreshold},

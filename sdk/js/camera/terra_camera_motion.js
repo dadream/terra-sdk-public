@@ -219,7 +219,7 @@ class TerraCameraMotionController {
     return Object.assign({}, this.lastState)
   }
 
-  publish(mode, progress, paused, reason, detail) {
+  publish(mode, progress, paused, reason, detail, error) {
     this.lastState = Object.assign({}, detail || {}, {
       schema: 'terra.camera-motion-state.v2',
       mode,
@@ -227,14 +227,18 @@ class TerraCameraMotionController {
       paused: Boolean(paused),
       reason: reason || ''
     })
-    if (this.onState) this.onState(this.state())
+    if (this.onState) this.onState(this.state(), error)
   }
 
   schedule() {
     if (!this.motion || this.frameId !== null || this.motion.paused || this.motion.startedAt === null) return
     this.frameId = this.requestFrame(() => {
       this.frameId = null
-      this.tick()
+      const motion = this.motion
+      try { this.tick() } catch (error) {
+        if (!motion?.detail.flightId || this.motion !== motion) throw error
+        this.stop('flight_failed', error)
+      }
     })
   }
 
@@ -311,10 +315,10 @@ class TerraCameraMotionController {
     try { this.beginMotion(motion, startedAt, reason) }
     catch (error) {
       if (this.motion === motion) {
-        try { this.stop('start_failed') }
+        try { this.stop('start_failed', error) }
         catch { /* Preserve the original start error if the stop listener also throws. */ }
       }
-      throw error
+      if (!motion.detail.flightId) throw error
     }
   }
 
@@ -324,7 +328,7 @@ class TerraCameraMotionController {
     this.schedule()
   }
 
-  flyTo(value, options) {
+  flyTo(value, options, accept) {
     const coordinate = globeCoordinate(value, 'Fly-to target')
     const settings = options || {}
     const start = this.camera.getView()
@@ -393,9 +397,14 @@ class TerraCameraMotionController {
       cruiseRangeMeters: apexHeight
     }
 
+    // Validate before replacing a flight. The viewer may defer dispatch
+    // while querying the destination height.
+    if (accept && !accept(coordinate, detail)) return
     if (duration === 0) {
       this.stop('replaced')
+      const previous = this.lastState
       this.camera.setView(cameraPose(start, coordinate, targetRange, targetHeading, targetTilt))
+      if (this.destroyed || this.lastState !== previous) return
       this.publish('idle', 1, false, 'flying_complete',
         Object.assign({}, detail, { phase: 'complete' }))
       return
@@ -552,19 +561,20 @@ class TerraCameraMotionController {
     return true
   }
 
-  stop(reason) {
+  stop(reason, error) {
     if (!this.motion) {
-      if (reason === 'interaction' && this.lastState.reason === 'flying_complete') {
+      if ((reason === 'interaction' || reason === 'programmatic') && this.lastState.reason === 'flying_complete') {
         this.publish('idle', 0, false, reason)
       }
       return false
     }
     if (this.frameId !== null) this.cancelFrame(this.frameId)
     this.frameId = null
-    const progress = this.lastState.progress, {cancelSurfaceWait} = this.motion
+    const progress = this.lastState.progress, {cancelSurfaceWait, detail} = this.motion
     this.motion = null
     if (cancelSurfaceWait) cancelSurfaceWait()
-    this.publish('idle', progress, false, reason || 'stopped')
+    this.publish('idle', progress, false, reason || 'stopped',
+      detail.flightId ? {flightId: detail.flightId} : null, error)
     return true
   }
 
