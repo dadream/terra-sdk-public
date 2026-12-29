@@ -1,0 +1,74 @@
+name: Terra SDK release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container: ubuntu:22.04
+    steps:
+      - name: Install the WebAssembly toolchain
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git curl xz-utils build-essential cmake python3 nodejs \
+            emscripten=3.1.5~dfsg-3ubuntu1 binaryen=105-1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Build and verify desktop Web archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $GITHUB_REF_TYPE != tag || $GITHUB_REF_NAME == "v$version" ]]
+          export SOURCE_DATE_EPOCH="$(git -c safe.directory="$GITHUB_WORKSPACE" log -1 --format=%ct)"
+          npm install -g npm@11.19.0 --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm run test:published
+          npm test
+          (cd dist/release && sha256sum --check --strict SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release
+          path: dist/release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release
+          path: release
+      - name: Publish verified GitHub Release
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum --check --strict SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Terra SDK $GITHUB_REF_NAME" \
+            --notes "桌面 Web SDK，含 Web 静态包、npm 本地安装包、轻量源码、校验与 SPDX 清单。请成套更新 JS、Worker 与 Wasm。[发行说明](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/public/RELEASE_NOTES.md)" \
+            terra-sdk-* release_manifest.json SHA256SUMS

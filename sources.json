@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0",
+  "version": "0.2.1",
   "groups": {
     "wasm": [
       "adapters/wasm/clock.js",
@@ -219,12 +219,12 @@
     "adapters/webgl/viewer_environment.js": "a62c13191e60b47f1499fd5c413ef4db0d0272a5017690813635d00d00361bed",
     "adapters/webgl/viewer_render_hal.js": "5c06ad3eacb45d797bacd0c89c55db8d95d8374f4a7cdc7800dfb229599626a2",
     "adapters/webgl/visible_imagery_demand.js": "eb866ac07b5e09bac09a23d3f1f6f28935a6f65bbbe1ab072102889b2635c79e",
-    "docs/public/API_REFERENCE.md": "cf5bcf9718936094a58a061d370f4af3c5d95feefe3f5a916d922fcd3eb616be",
-    "docs/public/ARCHITECTURE.md": "8474d04e104ce64368814e4ae26b90f7ee48b0c46f55a0841fc3b0ccf1c930f2",
-    "docs/public/DATA_AND_IMAGERY.md": "66501eec21d9a54e5c06c5ae1f236576a3de9d84aa0b2855fc86c72fb55b8dbd",
-    "docs/public/QUICKSTART.md": "8bed1173bf77002c6b34e230c96a2e3f6734e3fd12d3f8e2270268194dff6013",
-    "docs/public/RELEASE_NOTES.md": "74b19cb89d085b897bf91596e41d66a1f634d3a19f533fc8f554ee5b40fbadd8",
-    "examples/browser/README.md": "0d5759fc2cd903f3a40f09735c906fe168db3e9aef1d2aa9abb7f62fbf409bd1",
+    "docs/public/API_REFERENCE.md": "1b863b278e0cf13f60dbd26443a2c5d509eb8468e59bffbd6d8279baa1de3004",
+    "docs/public/ARCHITECTURE.md": "0afd2a998307b194127b4d00766fc79a61c1edd5be18ab0893046ba0a71e6286",
+    "docs/public/DATA_AND_IMAGERY.md": "2b10d6ffaafa7473c2f64e60a12058e5d7b9c40f10af68b810103e41c6db592a",
+    "docs/public/QUICKSTART.md": "35e03416922d9465f02d73debea50fdeebe2f7076e81e8bc344c5d959c3b30fa",
+    "docs/public/RELEASE_NOTES.md": "dbfad235460057b27ef32a10cf1163cee11449d43d86bad02c9ce1d661a5d3e5",
+    "examples/browser/README.md": "f5fbdd22a32ebe32332e73243343bccd83705df48755bd3a24a557355a9ef00b",
     "examples/browser/example.html": "d9bf2aae059fb2c586b9fe8d7680d7042cc51636bdd4eddf59b849123c6d5148",
     "scripts/lightweight_web_files.json": "64a8b0a17a935b7ae7b43557c2de4b43e0081c5d4b400b0fbdd167b001439dbb",
     "scripts/minify_sdk_package.js": "0ca24190f8e190a3d120fbc60ddafd889d601c83a346c8e2d8dc23dbcacea240",
@@ -337,7 +337,7 @@
     "sdk/src/frame/terrain_storage.cpp": "a78cd255ffdf54dec066d21d58824e877704832aec49f4246a1b23ee3eb014c8",
     "sdk/src/imagery/model.cpp": "87eb3b4d7128e9c55e92250a1454b37b08f88d8d4b100da9e0d65c6774a2de03",
     "LICENSE": "f7edbff4163544ebbc74ea88df8c26fde434c0b709e110e838aae143d20c3655",
-    "CMakeLists.txt": "a108eb910dbb5f2b806c1e27b5343615503365f33be157ee887a74cfdafa1ecd",
-    "README.md": "89d4b45f06a134677ece12ccaf720e16c895bdb0e055ff9cd0600c885504f183"
+    "CMakeLists.txt": "8da9dadd0469dae9720504037f01f7e5c33773931eb9631b076d593da02122e3",
+    "README.md": "91a9b3fb2f774bc6987abc9905862ad08d59dc99e96aa7c0fb706070107feac4"
   }
 }

@@ -11,7 +11,7 @@ npm test
 npm run test:browser
 ```
 
-`npm run test:published` 使用 GNU sha256sum 对照已发布的 0.2.0 三包摘要，适用于原版复建。修改 SDK 后，可用 `npm test` 和 `npm run test:browser` 验证本地候选版本，保留 0.2.0 的历史基线。核心测试需要 Bash 和 GNU timeout。仅重跑数值、资源与交互用例时执行 `npm run test:core`。浏览器测试依赖该步骤生成的 `dist/reports/geometry.json`，启动前会核对报告和当前 Wasm 的摘要。Chromium 默认通过 PATH 查找 `chromium`，可用环境变量 `CHROMIUM` 指定可执行文件。默认使用无头模式和 SwiftShader。
+`npm run test:published` 使用 GNU sha256sum 对照 `tests/fixtures/SHA256SUMS-<版本>` 中的三包摘要，版本取自 `package.json`。0.2.1 的复建基线使用 Linux、Node.js 24.21.0、npm 11.19.0、Emscripten 3.1.5、Binaryen 105 和 CMake 3.22.1。0.2.0 的原始摘要保留用于旧包核对。工具链不同或有源码变更时先运行 `npm test`，再按需执行 `npm run test:browser`，不要用候选文件覆盖历史基线。核心测试需要 Bash 和 GNU timeout。仅重跑数值、资源与交互用例时执行 `npm run test:core`。浏览器测试依赖该步骤生成的 `dist/reports/geometry.json`，启动前会核对报告和当前 Wasm 的摘要。Chromium 默认通过 PATH 查找 `chromium`，可用环境变量 `CHROMIUM` 指定可执行文件。默认使用无头模式和 SwiftShader。
 
 Linux 上缺少 SwiftShader 时，可用 Xvfb、Mesa 及支持 OpenGL 的 Chromium。完成 `npm test` 后执行以下命令。
 

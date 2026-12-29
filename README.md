@@ -1,10 +1,12 @@
 # Terra SDK
 
+[GitHub Releases 版本下载](https://github.com/dadream/terra-sdk-public/releases)
+
 在桌面浏览器中显示三维地球和平面地形。浏览器包通过 ESM 或全局脚本使用，附带 Worker、WebAssembly 和 TypeScript 类型。SDK 运行时无需安装第三方 npm 库。源码采用 [MIT 许可](LICENSE)。
 
 ## 先看地球
 
-如果已有 `terra-sdk-0.2.0-web.tar.gz`，在空目录解压，进入包含 `example.html` 的目录，执行以下命令。
+如果已有 `terra-sdk-0.2.1-web.tar.gz`，在空目录解压，进入包含 `example.html` 的目录，执行以下命令。
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1
@@ -43,7 +45,7 @@ npm start
 ## 在应用中安装
 
 ```sh
-npm install ./terra-sdk-0.2.0-npm.tgz
+npm install ./terra-sdk-0.2.1-npm.tgz
 ```
 
 ```js
@@ -68,4 +70,4 @@ async function closeMap() {
 - [API 手册](docs/public/API_REFERENCE.md)
 - [数据与影像接入](docs/public/DATA_AND_IMAGERY.md)
 - [架构](docs/public/ARCHITECTURE.md)
-- [桌面 0.2.0 支持范围与已知性能限制](docs/public/RELEASE_NOTES.md)
+- [桌面 0.2.1 支持范围与已知性能限制](docs/public/RELEASE_NOTES.md)

@@ -1,4 +1,4 @@
-# Terra SDK 0.2.0 lightweight sources
+# Terra SDK 0.2.1 lightweight sources
 
 Build with CMake 3.16+, Emscripten 3.1.5, Node.js 24, Acorn 8 and Terser 5.
 The JavaScript build requires acorn and terser in the Node module search path.
