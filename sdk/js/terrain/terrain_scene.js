@@ -277,11 +277,12 @@ class TerrainScene{
     }
     const c=p.spec.camera,view=pr?.camera
     // Reprojected geometry must follow detail exposed by the new camera.
+    const travelling=t.flightActive||t.routeActive
     const reproject=df&&t.preferVisible&&view&&c&&
-      ((t.flightActive&&(view.longitude!==c.longitude||view.latitude!==c.latitude))||_ab(view.range-c.range)>c.range*1e-6||_ab(view.yaw-c.yaw)>1e-6||_ab(view.tilt-c.tilt)>1e-6)
+      ((travelling&&(view.longitude!==c.longitude||view.latitude!==c.latitude))||_ab(view.range-c.range)>c.range*1e-6||_ab(view.yaw-c.yaw)>1e-6||_ab(view.tilt-c.tilt)>1e-6)
     if(reproject)p.spec.coherentTarget=false
     const s=!reproject&&t.settledImagery?.plan===p&&t.settledImagery.images===pl.sourceToken&&t.settledImagery.locked?t.settledImagery:null
-    const allowFineFallback=!!(t.flightActive&&reproject)
+    const allowFineFallback=!!(travelling&&reproject)
     if(t.flightActive&&w.allowFineFallback===allowFineFallback&&w.synced&&!w.activeFadeCount&&w.boundResidencyVersion===pl.residencyVersion&&w.boundSourceToken===pl.sourceToken&&w.boundEpoch===pl.epoch&&w.boundImageryVersion===pl.imageryVersion&&(s?w.sr===s:!w.sr)&&(!t._st||w.proj===pr))return{fading:false}
     const fs=++t._pf;pl.advanceFrame(fs)
     // A staged cut can predate GPU feedback for the same projection.
@@ -413,14 +414,15 @@ class TerrainScene{
       const p=s.camera
       return s.hasBaseRing||_ab(p.tilt)<=p.verticalFov/2||Math.cos(c.yaw-p.yaw)>=0
     }
-    if(sel||!ov(t.selectionProjection?.camera))t.cancelImagery(true)
+    const selectionOverlaps=!sel&&ov(t.selectionProjection?.camera)
+    if(!selectionOverlaps)t.cancelImagery(true)
     const dep=_de(sn,pl.renderHAL.webgl2||pl.renderHAL.fragmentDepth)
     if((!t.view||t.view.width!==c.width||t.view.height!==c.height)&&!pl.surfaceLost)pl.renderHAL.setViewport(c.width,c.height)
     t.snapshot=sn;t.view={...c};t.previewVersion=null
     const tan=_tn((c.verticalFov||_PI/6)/2),ip=t.imageryProjection=_pip(sn,t.view,tan)
     const inV=ip.intersectsBounds=_fv(sn.projectionView,ip.sides)
     t.frame={globeCenter:t.manifest.radius&&t.view,projectionScale:[c.height/(c.width*tan),1/tan],projection:_pm(sn,dep),eyeOrigin:sn.cameraPosition,logDepth:dep.factor,
-      resolveBindings:(p,f)=>t._resB(p,f),
+      selectionOverlaps,resolveBindings:(p,f)=>t._resB(p,f),
       reusesProjection:(s,st)=>{
         if(st&&(pl.rootForImages(s.images)?.spec.images!==s.images||s.images!==t.images||s.viewVersion!==t.navigation.version))return false
         if(rep(s))return true;if(df&&t.preferVisible)return false
@@ -807,14 +809,14 @@ class TerrainScene{
         if(fb&&pv.size&&pool.gpuTextureBytes>pool.maximumTextureBytes*.85)for(const s of pv)if(!wv.desiredKeys.has(s.key)){pool.retireTile(s,'replaced');pv.delete(s)}
         pool.markDesired(settled.targetKeys);t.settledImagery={plan,images:im,version:ver,settled,lookup:null,locked:false}
         const busy=t.interactionActive,ic=pl.imageryConcurrentRequests||pl.maximumConcurrentRequests
-        const flying=df&&busy&&t.flightActive&&t.preferVisible&&a.global
-        if(flying){
+        const travelling=df&&busy&&(t.flightActive||t.routeActive)&&t.preferVisible&&a.global
+        if(travelling){
           // Bridge uncovered areas first. Geometry can be replaced at any
           // point, so these requests are independent of the transient pass.
           const cover=wv.wave0.slice(0,ic)
           t._flightTiles(cover.concat(wv.wave1.slice(0,ic-cover.length)),true,ic)
         }
-        const reqs=flying?[]:busy?(t.preferVisible?gestureRequests(wv,pool,t.view,t._zoom,ic,t.manifest.radius):wv.wave0):wv.requests
+        const reqs=travelling?[]:busy?(t.preferVisible?gestureRequests(wv,pool,t.view,t._zoom,ic,t.manifest.radius):wv.wave0):wv.requests
         if(reqs.length){
           const rough=df&&t.preferVisible&&!fb&&!busy&&!t.flightActive&&!t._zoom&&hal.measureImagery&&refining()&&!precise()
           const provisional=df&&t.preferVisible&&pool.settledVersion!==undefined&&(busy||refining())

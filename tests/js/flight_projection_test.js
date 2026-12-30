@@ -46,6 +46,10 @@ const source = {}, images = {}
   check(0,11)
   scene.flightActive=false
   check(200,0) // Ordinary pullbacks retain their uniform preview.
+  scene.routeActive=true
+  scene.imageryProjection={camera:{...view,longitude:view.longitude+.01}}
+  check(300,11)
+  scene.routeActive=false
   scene.flightActive=true
   scene.imageryProjection={camera:{...view}}
   check(400,11)
@@ -85,6 +89,12 @@ const source = {}, images = {}
   const edge = {...camera,longitude:179.999}
   assert(reuse({longitude:-179.999},{...spec,camera:edge}))
   scene.flightActive=false
+  scene.routeActive=true
+  scene.selectionProjection={camera:edge}
+  reuse({longitude:-179.999})
+  assert(scene.frame.selectionOverlaps)
+  reuse({longitude:115})
+  assert(!scene.frame.selectionOverlaps)
   assert(reuse({range:1200000}))
 }
 

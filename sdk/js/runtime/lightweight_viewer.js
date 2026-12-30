@@ -23,6 +23,7 @@ const {clamp, invariant, finiteNumber, validateManifest, validatePlanarManifest,
 const radians = Math.PI / 180
 const desktopFlight = typeof TERRA_DESKTOP_WEB === 'undefined' || TERRA_DESKTOP_WEB
 const DRAG_STREAM_MS = 100
+const ROUTE_STREAM_MS = 500
 const DRAG_ANGLE_RAD = 5 * radians
 const DRAG_RANGE_RATIO = 1.1
 const resolvedImage = (scene, spec) => spec && Number.isFinite(spec.imageryError) &&
@@ -274,6 +275,19 @@ class LightweightViewerRuntime extends ViewCamera {
     if (resident) fc.submitCameraPreview(resident)
   }
   scheduleRefresh(continuous = false) {
+    if (desktopFlight && this.scene?.routeActive) {
+      const {frame, navigation, pipeline, view} = this.scene
+      const dt = this.frameClock.now() - this.lastStreamSelectionAt
+      // Route poses are previewed every frame. Keep one compatible selection
+      // until its first cut is visible, including the layout and upload wait.
+      // A distant jump must replace an unusable selection immediately.
+      if (frame?.selectionOverlaps) {
+        const preparing = navigation.work && !navigation.work.cancelled || pipeline.surfaceStage
+        if (preparing && pipeline.displayedCut?.spec.viewVersion !== navigation.version) return
+        if (dt < DRAG_STREAM_MS || dt < ROUTE_STREAM_MS && !this.poseDeltaSignificant(view, this.lastStreamCamera)) return
+      }
+      continuous = frame?.selectionOverlaps === true
+    }
     this.frameClock.enqueueWork('selection', () => this.refresh(continuous))
   }
   scheduleCameraRefresh() { if (this.previewCamera() && this.cameraPreviewChanged !== false) this.scheduleRefresh() }
@@ -332,24 +346,31 @@ class LightweightViewerRuntime extends ViewCamera {
     this._warmingReady = ready
     this.scene?.setRegionalWarmingReady?.(ready)
   }
-  setInteractionActive(active, flying) {
+  setInteractionActive(active, flying, playingRoute = false) {
     const wasInteraction = Boolean(this.interactionActive), wasFlight = Boolean(this.scene?.flightActive)
+    const wasRoute = this.scene?.routeActive
     this.interactionActive = active
     if (!active) this.panGrab = null
     const flight = Boolean(flying && this.profile.name === 'desktop')
+    const route = desktopFlight && active && playingRoute && this.profile.name === 'desktop'
     if (this.scene) {
       this.scene.interactionActive = Boolean(active)
       if (this.scene.pipeline) this.scene.pipeline.interactionActive = Boolean(active)
       if (flight && !wasFlight) this.eyeGround?.cancel()
       this.scene.flightActive = flight
+      this.scene.routeActive = route
     }
+    if (wasRoute && !route) this.scene.stopFlightPreview()
     if (wasFlight && !flight) {
       this.scene.stopFlightPreview?.()
       this.flightEnded = true
     }
     if (active) this.syncRegionalWarming(false)
-    if (this.tasks.setInteractionActive) this.tasks.setInteractionActive(active, flight)
+    if (this.tasks.setInteractionActive) this.tasks.setInteractionActive(active, flight, route)
     if (active || this.paused || this.destroyed) return
+    // Pause, stop and arrival must select the exact last preview, even when
+    // the previous selection was still in flight or already covered it.
+    if (wasRoute) return this.scheduleRefresh()
     const needFlight = Boolean(this.flightEnded)
     this.flightEnded = false
     const scene = this.scene, phase = this.selection && this.selection.phase

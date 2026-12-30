@@ -49,6 +49,28 @@ function harness(changes = {}) {
 
 async function test() {
   {
+    let activity
+    const {camera,viewer,advance} = harness({
+      setInteractionActive(...args) { activity = args }
+    })
+    const play = () => camera.playRoute([destination,[115,39]], {durationMs:500})
+    play()
+    advance(50)
+    assert.deepEqual(activity, [true,false,true])
+    camera.pauseMotion()
+    assert.deepEqual(activity, [false,false,false])
+    camera.resumeMotion()
+    assert.deepEqual(activity, [true,false,true])
+    advance(500)
+    assert.deepEqual(activity, [false,false,false])
+    play()
+    camera.flyTo(destination, {durationMs:200})
+    assert.deepEqual(activity, [true,true,false])
+    camera.stopMotion()
+    assert.deepEqual(activity, [false,false,false])
+    viewer.destroy()
+  }
+  {
     let requests = 0
     const {viewer,camera,events,advance} = harness({queryTerrain() { requests++ }})
     const f = camera.flyTo([...destination, 21], {durationMs:100})

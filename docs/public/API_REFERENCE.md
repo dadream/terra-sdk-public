@@ -1,4 +1,4 @@
-# TerraViewer API · 桌面 Web 0.3.0
+# TerraViewer API · 桌面 Web 0.3.1
 
 [快速上手](QUICKSTART.md) · [架构](ARCHITECTURE.md) · [数据与影像](DATA_AND_IMAGERY.md) · [发行说明](RELEASE_NOTES.md)
 

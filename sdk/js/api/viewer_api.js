@@ -421,7 +421,8 @@ class TerraViewer {
     if (typeof this.runtime.setInteractionActive === 'function') {
       this.runtime.setInteractionActive(
         Boolean(this.qualityActivity.interaction || this.qualityActivity.motion),
-        this.qualityActivity.motion === 'flying' && !this.fixedPivot)
+        this.qualityActivity.motion === 'flying' && !this.fixedPivot,
+        this.qualityActivity.motion === 'route-playing')
     }
   }
 

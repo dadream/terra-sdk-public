@@ -1,8 +1,13 @@
-# Terra SDK 0.3.0 · 桌面 Web 发行说明
+# Terra SDK 0.3.1 · 桌面 Web 发行说明
 
 [快速上手](QUICKSTART.md) · [API 手册](API_REFERENCE.md) · [架构](ARCHITECTURE.md) · [数据与影像](DATA_AND_IMAGERY.md)
 
 **本次仅发布桌面 Web。** 本版包含 Web 静态包、npm 安装包和 Agent Skills 包。手机 H5、微信小程序和 Native 均未发布。npm 包从发行附件下载，在本地安装，无需公共 npm 注册表中的同名包。
+
+## 0.3.1 更新
+
+- 修复 Globe 路线连续播放时地形和影像可能长时间停留在起点、随后退回全球粗网格的问题。相机逐帧移动，地形选择合并相邻机位的请求，重叠区域可复用正在传输的全球影像。暂停、停止或抵达时按当前机位补足精度。
+- 桌面浏览器在播放期间为持续延后的后台任务保留短暂的执行机会。相机接口、Wasm ABI 和 Worker 协议保持兼容。移动过快或服务响应过慢时仍可能短暂显示较粗的地形和影像。
 
 ## 0.3.0 更新
 
@@ -35,11 +40,11 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `terra-sdk-0.3.0-web.tar.gz` | 静态托管 ES 模块或全局脚本，包含 Worker、Wasm、TypeScript 声明和独立 HTML 示例 |
-| `terra-sdk-0.3.0-npm.tgz` | 在应用目录执行 `npm install ./terra-sdk-0.3.0-npm.tgz`，通过 `@terra/sdk` 导入 |
-| `terra-sdk-0.3.0-skills.tar.gz` | 三项 Agent Skills 和五份公开文档，离线可用 |
+| `terra-sdk-0.3.1-web.tar.gz` | 静态托管 ES 模块或全局脚本，包含 Worker、Wasm、TypeScript 声明和独立 HTML 示例 |
+| `terra-sdk-0.3.1-npm.tgz` | 在应用目录执行 `npm install ./terra-sdk-0.3.1-npm.tgz`，通过 `@terra/sdk` 导入 |
+| `terra-sdk-0.3.1-skills.tar.gz` | 三项 Agent Skills 和五份公开文档，离线可用 |
 
-下载时核对 `release_manifest.json` 中的版本、目标和归档名，使用 `SHA256SUMS` 校验文件。软件物料清单为 `terra-sdk-0.3.0.spdx.json`。各归档中的 `LICENSE` 说明 SDK 的 MIT 许可及保留版权与许可声明的要求。
+下载时核对 `release_manifest.json` 中的版本、目标和归档名，使用 `SHA256SUMS` 校验文件。软件物料清单为 `terra-sdk-0.3.1.spdx.json`。各归档中的 `LICENSE` 说明 SDK 的 MIT 许可及保留版权与许可声明的要求。
 
 地形、第三方影像、图源账号和服务配额由宿主提供。接入天地图、Bing、Esri 等服务前，请确认访问、展示、缓存、代理、再分发和署名要求。服务端凭据保留在代理端。详见[鉴权、署名和故障排查](DATA_AND_IMAGERY.md#鉴权署名和故障排查)。
 
@@ -70,5 +75,5 @@
 ## 变更、弃用与回退
 
 - 0.x 阶段请固定精确版本。修订版本用于修复，次版本可能调整公开接口或行为。升级前对照发行说明、导出和类型声明。弃用说明会列出受影响的入口、替代用法和已确定的移除版本。开发阶段不保证保留旧入口。
-- 本版 SDK 为 `0.3.0`，Wasm 批处理 ABI 为 `55`，Worker 协议为 `9`，地形服务清单为 `v1`。这四个版本分别标识发行包、二进制接口、线程消息和数据格式。即使部分编号相同，也请整体更新同一发行包中的脚本、Worker、Wasm 与类型声明。
+- 本版 SDK 为 `0.3.1`，Wasm 批处理 ABI 为 `55`，Worker 协议为 `9`，地形服务清单为 `v1`。这四个版本分别标识发行包、二进制接口、线程消息和数据格式。即使部分编号相同，也请整体更新同一发行包中的脚本、Worker、Wasm 与类型声明。
 - 从预览版升级时，保留原有完整归档和宿主配置，在独立目录验证首帧、切换、拾取和销毁。确认 `manifest.json` 中的文件摘要一致后再切换站点的资源路径。若需回退，恢复先前已验证的整套文件、锁文件及配套配置，清理会混用版本的缓存。

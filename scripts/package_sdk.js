@@ -1,6 +1,7 @@
 'use strict'
 
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const {createHash} = require('node:crypto')
 const {execFileSync} = require('node:child_process')
@@ -33,7 +34,9 @@ function archive(downloads, name, base, members) {
 function packages(downloads) {
   const prefix = 'terra-sdk-' + version
   const files = {web: prefix + '-web.tar.gz', npm: prefix + '-npm.tgz', skills: prefix + '-skills.tar.gz'}
-  const stage = fs.mkdtempSync(path.join(root, 'dist/package-'))
+  // The checkout may be on a volume that silently ignores chmod and
+  // advertises every file as executable. Pack on a native temporary volume.
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'terra-sdk-package-'))
   try {
     for (const name of skillFiles) {
       const file = path.join(root, name)
@@ -54,13 +57,15 @@ function packages(downloads) {
       const copy = path.join(npmInput, name)
       fs.copyFileSync(path.join(web, name), copy)
       fs.chmodSync(copy, 0o644)
+      if (fs.statSync(copy).mode & 0o111)
+        throw Error('Cannot clear executable bits for npm. Set TMPDIR to a POSIX filesystem.')
     }
     const [packed] = JSON.parse(execFileSync('npm', ['pack', '--offline', '--ignore-scripts',
       '--json', '--pack-destination', stage], {cwd: npmInput, encoding: 'utf8', timeout: 60000}))
     if (packed.name !== '@terra/sdk' || packed.version !== version || packed.files.length !== webFiles.length ||
         !webFiles.every(file => packed.files.some(({path}) => path === file)))
       throw Error('Unexpected npm package inventory')
-    fs.renameSync(path.join(stage, packed.filename), path.join(downloads, files.npm))
+    fs.copyFileSync(path.join(stage, packed.filename), path.join(downloads, files.npm))
   } finally {
     fs.rmSync(stage, {recursive: true, force: true})
   }

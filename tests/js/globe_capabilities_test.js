@@ -329,6 +329,50 @@ function createPreviewTestRuntime() {
   return {advance, preview, viewer, selected}
 }
 {
+  const {advance, viewer, selected} = createPreviewTestRuntime()
+  const {scene} = viewer, {pipeline, navigation} = scene
+  let released = 0, routeBudget
+  scene.stopFlightPreview = () => ++released
+  viewer.tasks.setInteractionActive = (_, flight, route) => { routeBudget = route && !flight }
+  viewer.cameraInput = () => ({...scene.view})
+  function sample(at, yaw, overlap = true) {
+    advance(at)
+    scene.view = {longitude:117 + at * 1e-7, latitude:36, tilt:0, yaw, range:10000}
+    scene.frame.selectionOverlaps = overlap
+    viewer.scheduleRefresh()
+    advance(at)
+  }
+  viewer.setInteractionActive(true,false,true)
+  assert(routeBudget && scene.routeActive && !scene.flightActive)
+  sample(0,0,false)
+  pipeline.displayedCut = {spec:{viewVersion:4}}
+  for (let time = 16; time <= 640; time += 16) sample(time,.2)
+  assert.deepEqual(selected, [[0,0,false]], 'Do not discard a compatible stage during upload')
+  pipeline.surfaceStage = null
+  navigation.work = {cancelled:false}
+  sample(660,.3)
+  assert.equal(selected.length,1,'Keep the selection during layout too')
+  pipeline.displayedCut.spec.viewVersion = navigation.version
+  sample(680,.4)
+  assert.deepEqual(selected.at(-1),[680,.4,true],'Select the newest pose once the cut is visible')
+  sample(700,.6)
+  assert.equal(selected.length,2,'Even a fast turn must leave time for refinement')
+  sample(800,.6)
+  assert.deepEqual(selected.at(-1),[800,.6,true])
+  ++navigation.version
+  sample(820,.7,false)
+  assert.deepEqual(selected.at(-1),[820,.7,false],'Replace a disjoint footprint immediately')
+  sample(840,.8)
+  viewer.setInteractionActive(false,false)
+  advance(840)
+  assert(!routeBudget && !scene.routeActive)
+  assert.equal(released,1)
+  assert.deepEqual(selected.at(-1),[840,.8,false],'Pause selects the final pose at full quality')
+  advance(2000)
+  assert.equal(selected.length,5,'No delayed callback may replay an older pose')
+  viewer.frameClock.destroy()
+}
+{
   for (const end of ['keep','rotate','release','jump','zoom','pan','layout','turn','pitch','cancel']) {
     const {advance, preview, viewer, selected} = createPreviewTestRuntime()
     viewer.interactionActive = true

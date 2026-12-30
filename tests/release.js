@@ -48,6 +48,8 @@ assert.deepEqual(spdx.packages.map(pkg => pkg.packageFileName), release.targets.
 const web = ['manifest.json', ...require('../scripts/lightweight_web_files.json')].sort()
 assert.deepEqual(list('web'), web)
 assert.deepEqual(list('npm'), web.map(name => 'package/' + name))
+const npmFiles = execFileSync('tar', ['-tvzf', file('npm')], {encoding:'utf8'}).trim().split('\n')
+for (const row of npmFiles) assert.match(row, /^-rw-r--r--\s/, 'npm must contain ordinary data files')
 for (const name of web) {
   const bytes = fs.readFileSync('dist/sdk/current/web/' + name)
   assert.deepEqual(unpack('web', name), bytes)

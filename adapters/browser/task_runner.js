@@ -8,6 +8,7 @@ const {createBrowserTaskTimers} = require('./task_timers')
 // application driving the camera directly, outside a gesture or flyTo.
 const PREVIEW_GAP_MS = 50
 const MOTION_TURNS_PER_FRAME = 4
+const SHORT_SLICE_MS = .8
 
 class BrowserTaskRunner extends TaskRunner {
   setPresentationDemand(pending) {
@@ -85,10 +86,14 @@ class BrowserTaskRunner extends TaskRunner {
     const elapsed = reserve ? Math.max(0, start - frame) : 0
     const allowance = moving ? this.maximumSliceMs : this.platform.idleWorkBudgetMs
     const credit = Math.min(allowance, total - this.frameForegroundMs) - this.frameWorkMs
-    const remaining = Math.min(credit, total - elapsed)
-    // Short Worker replies can repeatedly wake the renderer during a preview
-    // or flight. Returning to idle releases the turn limit immediately.
-    const boundedTurns = preview || this.flightTransit
+    // Route animation always queues the next presentation. Its first Worker
+    // reply can arrive past the wall-clock cutoff on every frame. Let one
+    // short turn use any unspent SDK credit, still charging draws and uploads.
+    const lateRouteTurn = this.routePlaying && !this.frameTurns && elapsed >= total
+    const remaining = Math.min(credit, lateRouteTurn ? SHORT_SLICE_MS : total - elapsed)
+    // Short Worker replies can repeatedly wake the renderer during a preview,
+    // flight or route. Returning to idle releases the turn limit immediately.
+    const boundedTurns = preview || this.flightTransit || this.routePlaying
     if (remaining <= 0 || boundedTurns && this.frameTurns >= MOTION_TURNS_PER_FRAME) {
       // Several individually short postTask turns can otherwise fill a single
       // interaction frame. A bounded timer also lets a suspended RAF drain.
@@ -116,8 +121,9 @@ class BrowserTaskRunner extends TaskRunner {
     this.wake()
   }
 
-  setInteractionActive(active, flying = false) {
+  setInteractionActive(active, flying = false, routePlaying = false) {
     this.flightTransit = active && flying
+    this.routePlaying = active && routePlaying
     if (active) this.paceIdle = false
     this.lastPreview = this.previewUntil = undefined
     if (!active) this.suspendedWorkFrame = undefined
@@ -144,7 +150,7 @@ function createBrowserTaskRunner(canvas, options = {}) {
     nowMs: () => view.performance.now(),
     displayTime: timeline ? () => timeline.currentTime : null,
     loadingSliceMs: frameWorkBudgetMs && typeof view.scheduler?.postTask === 'function' && view.AbortController
-      ? Math.min(limits.maximumSliceMs ?? 2.5, .8) : undefined,
+      ? Math.min(limits.maximumSliceMs ?? 2.5, SHORT_SLICE_MS) : undefined,
     scheduleFrame: callback => view.requestAnimationFrame(callback),
     cancelFrame: handle => view.cancelAnimationFrame(handle),
     frameWorkBudgetMs, idleWorkBudgetMs,
