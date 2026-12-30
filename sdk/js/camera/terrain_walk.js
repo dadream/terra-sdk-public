@@ -11,6 +11,7 @@ class TerrainWalk {
   async start(input = {}) {
     const runtime = this.runtime, start = runtime.getView()
     invariant(start.schema === eye.SCHEMA && !runtime.paused && !runtime.destroyed, 'Walking requires an active eye view')
+    invariant(!start.fixedPosition, 'Walking is disabled at a fixed position')
     const forward = finiteNumber(input.forwardMeters || 0, 'Walk forward'), right = finiteNumber(input.rightMeters || 0, 'Walk right')
     const length = Math.hypot(forward, right)
     const speed = finiteNumber(input.speedMetersPerSecond === undefined ? 1.4 : input.speedMetersPerSecond, 'Walk speed')

@@ -14,26 +14,29 @@ function normalize(view, radius) {
   invariant(longitudeDegrees >= -180 && longitudeDegrees <= 180 && latitudeDegrees >= -90 && latitudeDegrees <= 90 &&
     heightMeters > -radius && heightMeters <= radius * 20, 'Eye position outside globe limits')
   invariant(pitchDegrees >= -89.5 && pitchDegrees <= 89.5, 'Eye pitch outside [-89.5, 89.5]')
+  invariant(view.fixedPosition === undefined || typeof view.fixedPosition === 'boolean',
+    'Eye fixedPosition must be a boolean')
   return {schema: SCHEMA, mode: 'globe', position: {longitudeDegrees, latitudeDegrees, heightMeters},
-    headingDegrees, pitchDegrees}
+    headingDegrees, pitchDegrees, ...(view.fixedPosition ? {fixedPosition: true} : {})}
 }
 
 function toCamera(view) {
-  return {model: 'eye', distance: 0, longitudeDegrees: view.position.longitudeDegrees,
+  return {model: 'eye', fixedPosition: view.fixedPosition === true, distance: 0, longitudeDegrees: view.position.longitudeDegrees,
     latitudeDegrees: view.position.latitudeDegrees, targetHeightMeters: view.position.heightMeters,
     yawRadians: view.headingDegrees * RAD, tiltRadians: -(90 + view.pitchDegrees) * RAD}
 }
 
 function fromCamera(camera) {
-  return {schema: SCHEMA, mode: 'globe', position: {longitudeDegrees: camera.longitudeDegrees,
+  return {schema: SCHEMA, mode: 'globe', ...(camera.fixedPosition ? {fixedPosition: true} : {}),
+    position: {longitudeDegrees: camera.longitudeDegrees,
     latitudeDegrees: camera.latitudeDegrees, heightMeters: camera.targetHeightMeters},
     headingDegrees: wrapDegrees(camera.yawRadians / RAD), pitchDegrees: -camera.tiltRadians / RAD - 90}
 }
 
 function interpolate(start, target, t, headingDelta) {
   const p = view => [view.position.longitudeDegrees, view.position.latitudeDegrees, view.position.heightMeters]
-  const [longitudeDegrees, latitudeDegrees, heightMeters] = interpolateCoordinate(p(start), p(target), t)
-  return {schema: SCHEMA, mode: 'globe', position: {longitudeDegrees, latitudeDegrees, heightMeters},
+  const [longitudeDegrees, latitudeDegrees, heightMeters] = start.fixedPosition ? p(start) : interpolateCoordinate(p(start), p(target), t)
+  return {...start, position: {longitudeDegrees, latitudeDegrees, heightMeters},
     headingDegrees: start.headingDegrees + headingDelta * t,
     pitchDegrees: start.pitchDegrees + (target.pitchDegrees - start.pitchDegrees) * t}
 }

@@ -169,7 +169,32 @@ void (async () => {
       ext.restoreContext();await restored;await ready()
       checkPick(viewer,{x:140,y:85},'globe','reference-sphere')
       assert(!terrainRequests&&gl.getError()===gl.NO_ERROR,'Reference recovery requested terrain or invalid GL state')
-      report.spheres.push({execution,center,tilted,terrainRequests,constraintSource:state.constraintSource,restored:true})
+      const {camera}=viewer, orbit=camera.getView(), initialFov=camera.getVerticalFovRadians()
+      const position={longitudeDegrees:101.5,latitudeDegrees:30,heightMeters:4400}
+      camera.setView({schema:'terra.eye-view.v1',mode:'globe',position,fixedPosition:true,headingDegrees:120,pitchDegrees:-45})
+      await ready()
+      const point={x:160,y:95}, anchor=checkPick(viewer,point,'globe','reference-sphere')
+      const before=viewer.getStatus().resources.requestedLodThreshold
+      const narrow=2*Math.atan(Math.tan(initialFov/2)/2)
+      camera.setVerticalFovRadians(narrow)
+      await ready()
+      const after=viewer.getStatus().resources.requestedLodThreshold
+      const zoomed=viewer.project(anchor.coordinate)
+      const scale=(zoomed.x-140)/(point.x-140)
+      assert(camera.getView().fixedPosition&&camera.getView().position.heightMeters===position.heightMeters&&
+        Math.abs(scale-2)<.01&&Math.abs(zoomed.y-105)<.1&&Math.abs(after/before-.5)<.001,
+        'Fixed eye zoom did not preserve the eye or scale projection and terrain detail together')
+      checkPick(viewer,zoomed,'globe','reference-sphere')
+      camera.setView(orbit)
+      await ready()
+      assert(camera.getVerticalFovRadians()===initialFov&&!terrainRequests,'Orbit retained a custom lens or requested terrain')
+      const flight=camera.showGlobe({durationMs:250})
+      let blocked=false
+      try { camera.setVerticalFovRadians(narrow) } catch (error) { blocked=error.code==='invalid_camera_change' }
+      assert(blocked && (await flight).status==='arrived' && camera.getVerticalFovRadians()===initialFov,
+        'Rejected FOV update interrupted an orbit flight')
+      report.spheres.push({execution,center,tilted,terrainRequests,constraintSource:state.constraintSource,restored:true,
+        fixedEye:{initial:initialFov,narrow,scale,lodBefore:before,lodAfter:after}})
       await viewer.destroy();canvas.remove()
     }
     const canvas=document.createElement('canvas');document.body.appendChild(canvas)
@@ -189,6 +214,10 @@ void (async () => {
       return status.renderer.quality.quiescent&&status.scene.coverage.current&&status
     },()=> 'Planar scene failed to settle: '+JSON.stringify(planar.getStatus()))
     assert(plane.renderer.draws.submitted>=2,'Planar cut omitted a fragment')
+    const planarFov=planar.camera.getVerticalFovRadians()
+    let rejected=false
+    try {planar.camera.setVerticalFovRadians(planarFov/2)} catch(error){rejected=error.code==='invalid_camera_change'}
+    assert(rejected&&planar.camera.getVerticalFovRadians()===planarFov,'Planar camera accepted a runtime FOV')
     report.planar={draws:plane.renderer.draws.submitted,coverage:plane.scene.coverage,
       ground:checkPick(planar,{x:128,y:80},'planar','rendered-surface')}
     await planar.destroy();canvas.remove()

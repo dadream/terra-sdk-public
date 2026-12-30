@@ -1,4 +1,4 @@
-# 从请求到画面 · 桌面 Web 0.3.1
+# 从请求到画面 · 桌面 Web 0.4.0
 
 [快速上手](QUICKSTART.md) · [API 手册](API_REFERENCE.md) · [数据与影像](DATA_AND_IMAGERY.md) · [发行说明](RELEASE_NOTES.md)
 

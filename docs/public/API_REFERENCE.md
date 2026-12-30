@@ -1,4 +1,4 @@
-# TerraViewer API · 桌面 Web 0.3.1
+# TerraViewer API · 桌面 Web 0.4.0
 
 [快速上手](QUICKSTART.md) · [架构](ARCHITECTURE.md) · [数据与影像](DATA_AND_IMAGERY.md) · [发行说明](RELEASE_NOTES.md)
 
@@ -12,6 +12,7 @@ Web 包中的 `terra_viewer.d.ts` 列出完整参数和返回类型。ESM 从 `@
 | --- | --- |
 | `canvas`、`viewport` | 传入已挂载的画布，以及 CSS 像素宽高 `width`、`height` 与像素比 `devicePixelRatio`。尺寸变化时调用 `viewer.resize(viewport)` |
 | `mode` | `'globe'` 使用经纬度，`'planar'` 使用数据集的平面坐标 |
+| `verticalFovRadians` | 创建时的垂直视场角，单位为弧度，默认值为 `Math.PI / 6` |
 | `serviceOrigin`、`manifestPath` | 配置 Terra v1 服务。已有清单对象时可用 `manifest`，相对记录路径仍需能解析到数据服务 |
 | `terrain: false` | 仅 Globe 可用，改为零高程参考球面。同时提供含纹理描述的图源或 `imagery: false`，省略地形清单及地形层级配置 |
 | `imagery` | 传入图源，或省略以使用清单中的影像。Globe 传 `false` 关闭影像 |
@@ -59,6 +60,26 @@ canvas.addEventListener('click', onClick)
 | `viewer.setRoute / getRouteView / clearRoute` | 显示、取景与清除路线 |
 | `viewer.pause / resume / resize` | 处理后台、恢复、尺寸及 DPR 变化 |
 | `viewer.destroy()` | 解除宿主事件与输入绑定后调用并等待完成。调用方负责取消自身的异步加载 |
+
+## 固定眼位与视场角
+
+从 0.4.0 起，传入 `fixedPosition: true` 可锁定 Globe 眼位。在同一地点转动视线、切换镜头时，地形净空保护仍然生效。旧版 0.3.1 仅支持创建时配置视场角，应用可先检查方法是否存在。
+
+```js
+const { camera } = viewer
+camera.setView({
+  schema: 'terra.eye-view.v1', mode: 'globe', fixedPosition: true,
+  position: { longitudeDegrees: 101.4091037, latitudeDegrees: 30.0447737, heightMeters: 4462.541 },
+  headingDegrees: 131.968, pitchDegrees: 4
+})
+const horizontal = 44 * Math.PI / 180
+camera.setVerticalFovRadians(2 * Math.atan(Math.tan(horizontal / 2) * canvas.height / canvas.width))
+const vertical = camera.getVerticalFovRadians()
+```
+
+所有相机模式都能读取垂直视场角。写入值须为有限数，单精度下位于 0 和 π 之间，投影系数须可表示。非固定眼位或参数无效时抛出 `invalid_camera_change`。同值写入不触发刷新。若要锁定水平视场角，在 `viewer.resize()` 后按实际画布宽高重新换算。
+
+固定时可以原地转向，禁止 `walkBy()` 和跨位置动画。切换观景点时用无动画的 `setView()`，连续两个固定眼位保留镜头角度。切换到普通眼位、环绕视图或调用 `reset()` 会恢复创建时的视场角。`zoomBy()` 仍用于环绕视图的距离缩放。保存和还原镜头时，分别记录 `getView()` 和 `getVerticalFovRadians()`。
 
 ## 相机飞行
 

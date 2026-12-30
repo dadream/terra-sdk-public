@@ -170,8 +170,15 @@ class ViewCamera {
       headingDegrees: heading ?? viewHeading(view), tiltDegrees}
   }
 
+  inputCamera() {
+    // While paused, commands crossing a fixed-view boundary must compose
+    // against the queued pose without changing the last accepted camera.
+    return this.paused && this.requestedCamera &&
+      (this.camera.fixedPosition || this.requestedCamera.fixedPosition) ? this.requestedCamera : this.camera
+  }
+
   getView() {
-    const camera = this.camera
+    const camera = this.inputCamera()
     if (camera.model === 'eye') return eyeView.fromCamera(camera)
     const mode = this.viewMode(), heightMeters = camera.targetHeightMeters
     const target = mode === 'planar' ? {x: camera.x, y: camera.y, heightMeters} :
@@ -190,6 +197,7 @@ class ViewCamera {
     } else {
       if (view.schema === eyeView.SCHEMA) { Object.assign(camera, eyeView.toCamera(view)); return }
       camera.model = 'orbit'
+      camera.fixedPosition = false
       camera.longitudeDegrees = view.target.longitudeDegrees
       camera.latitudeDegrees = view.target.latitudeDegrees
     }
@@ -215,14 +223,24 @@ class ViewCamera {
   setView(view, options, flightStep = false) {
     const normalized = this.normalizeView(view)
     const animation = options || {}
-    invariant(!animation.animate || normalized.schema === this.getView().schema,
-      'Animated view changes require the same camera model')
+    if (animation.animate) {
+      const start = this.getView()
+      invariant(normalized.schema === start.schema, 'Animated view changes require the same camera model')
+      if (start.fixedPosition || normalized.fixedPosition) {
+        const a = start.position, b = normalized.position
+        invariant(start.fixedPosition && normalized.fixedPosition && a.longitudeDegrees === b.longitudeDegrees &&
+          a.latitudeDegrees === b.latitudeDegrees && a.heightMeters === b.heightMeters,
+          'Fixed eye animation requires the same fixed position')
+      }
+    }
     this.walkController.cancel()
     if (animation.animate) {
       this.animateView(normalized, animation.durationMs)
       return normalized
     }
     this.cancelAnimation()
+    if (!normalized.fixedPosition && this.fovRadians !== this.initialFovRadians)
+      this.applyVerticalFov(this.initialFovRadians)
     this.assignView(normalized)
     const desktop = this.profile && this.profile.name === 'desktop'
     if (this.previewCamera()) {
@@ -298,7 +316,7 @@ class ViewCamera {
   applyInteraction(change, continuousWheel = false) {
     const value = change || {}
     this.cancelAnimation()
-    if (this.camera.model === 'eye') {
+    if (this.inputCamera().model === 'eye') {
       const camera = this.editCamera('orbit')
       const scale = this.fovRadians / this.budget.physicalHeight * (this.budget.devicePixelRatio || 1)
       camera.yawRadians = wrapRadians(camera.yawRadians +
@@ -340,7 +358,7 @@ class ViewCamera {
   }
 
   panBy(change) {
-    if (this.camera.model === 'eye') { this.applyInteraction(change); return }
+    if (this.inputCamera().model === 'eye') { this.applyInteraction(change); return }
     const value = change || {}
     this.cancelAnimation()
     this.editCamera('pan')
@@ -350,14 +368,14 @@ class ViewCamera {
   }
 
   zoomBy(scale, options) {
-    invariant(this.camera.model !== 'eye', 'Zoom requires an orbit view')
+    invariant(this.inputCamera().model !== 'eye', 'Zoom requires an orbit view')
     this.cancelAnimation()
     this.applyZoomScale(scale, 'Zoom scale', options && options.anchor)
     this.scheduleCameraRefresh()
   }
 
   orbitBy(change) {
-    if (this.camera.model === 'eye') { this.applyInteraction(change); return }
+    if (this.inputCamera().model === 'eye') { this.applyInteraction(change); return }
     const value = change || {}
     this.cancelAnimation()
     const camera = this.editCamera('orbit', null, value.tiltDegrees || 0)
@@ -371,7 +389,7 @@ class ViewCamera {
   }
 
   setTilt(tiltDegrees) {
-    invariant(this.camera.model !== 'eye', 'Use eye view pitch or orbitBy to look in eye mode')
+    invariant(this.inputCamera().model !== 'eye', 'Use eye view pitch or orbitBy to look in eye mode')
     const value = finiteNumber(tiltDegrees, 'Tilt')
     invariant(value >= 0 && value <= 89.5,
       'Tilt is outside [0, 89.5]')
@@ -383,14 +401,16 @@ class ViewCamera {
   reset() {
     this.walkController.cancel()
     this.cancelAnimation()
-    this.replaceCamera(geographicCamera(this.manifest.radius,
+    if (this.fovRadians !== this.initialFovRadians) this.applyVerticalFov(this.initialFovRadians)
+    this.replaceCamera({...geographicCamera(this.manifest.radius,
       this.budget.physicalWidth, this.budget.physicalHeight, this.fovRadians,
-      this.options.initialTarget))
+      this.options.initialTarget), model: 'orbit', fixedPosition: false})
     this.refresh()
   }
 
   topDown() {
-    this.editCamera('orbit', null).tiltRadians = 0
+    const camera = this.editCamera('orbit', null)
+    camera.tiltRadians = camera.fixedPosition ? -0.5 * DEGREES_TO_RADIANS : 0
     this.scheduleCameraRefresh()
   }
 

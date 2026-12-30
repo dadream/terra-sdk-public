@@ -56,7 +56,8 @@ class LightweightViewerRuntime extends ViewCamera {
     super()
     Object.assign(this, {options, platform, manifest, profile, canvas: options.canvas, paused: false, destroyed: false,
       renderedSurfaceRevision: 0, pendingGround: new Map(), samples: new Map()})
-    this.fovRadians = options.verticalFovRadians || Math.PI / 6
+    this.initialFovRadians = options.verticalFovRadians || Math.PI / 6
+    this.fovRadians = this.initialFovRadians
     this.defaultTiltRadians = manifest.radius ? 0 : -Math.PI / 4
     this.atmosphere = normalizeAtmosphereOptions(options.atmosphere)
     this.debugOptions = {mode: 'texture', wireframe: false}
@@ -151,7 +152,7 @@ class LightweightViewerRuntime extends ViewCamera {
     const freshOrbit = kind === 'orbit' && orbitGesture !== undefined &&
       (orbitGesture === null || orbitGesture !== this.orbitGesture)
     if (!this.requestedCamera || kind === 'absolute' || kind !== this.cameraIntentKind || freshOrbit) {
-      this.requestedCamera = {...this.camera}
+      this.requestedCamera = {...this.inputCamera()}
       this.zoomConstraint = null
     }
     if (kind === 'orbit' && orbitGesture !== undefined) this.orbitGesture = orbitGesture
@@ -206,12 +207,32 @@ class LightweightViewerRuntime extends ViewCamera {
     this.budget.physicalWidth = Math.max(1, Math.floor(this.budget.physicalWidth * scale))
     this.budget.physicalHeight = Math.max(1, Math.floor(this.budget.physicalHeight * scale))
     this.budget.devicePixelRatio = Math.min(this.budget.physicalHeight / this.budget.cssHeight, this.budget.physicalWidth / this.budget.cssWidth)
-    this.budget.lodThreshold = clamp(this.budget.terrainPixelError * this.budget.devicePixelRatio / this.budget.physicalHeight *
-      2 * Math.tan(this.fovRadians / 2), .00001, .05)
+    this.applyVerticalFov(this.fovRadians)
     this.budget.maximumResourceBytes = this.profile.pipeline.maximumCpuBytes + this.profile.pipeline.maximumGpuBytes + this.profile.framebufferBytes
     this.budget.framebufferReservedBytes = this.profile.framebufferBytes
     this.canvas.width = this.budget.physicalWidth
     this.canvas.height = this.budget.physicalHeight
+  }
+  applyVerticalFov(value) {
+    this.fovRadians = value
+    const b = this.budget
+    b.lodThreshold = clamp(b.terrainPixelError * b.devicePixelRatio / b.physicalHeight *
+      2 * Math.tan(value / 2), .00001, .05)
+  }
+  setVerticalFovRadians(value) {
+    invariant(!this.destroyed, 'Viewer is destroyed')
+    // A paused viewer can have a new setView/reset queued for resume.
+    const pose = this.requestedCamera || this.camera
+    invariant(pose.model === 'eye' && pose.fixedPosition,
+      'Changing the field of view requires a fixed eye position')
+    // The projection and terrain selector consume a single-precision angle.
+    const angle = Math.fround(finiteNumber(value, 'Vertical field of view'))
+    invariant(angle > 0 && angle < Math.PI && Number.isFinite(Math.fround(1 / Math.tan(angle / 2))),
+      'Vertical field of view must be between 0 and PI')
+    if (this.fovRadians === value) return
+    this.applyVerticalFov(value)
+    this.scheduleCameraRefresh()
+    this.cameraEvent('camerachange', {verticalFovRadians: value})
   }
   resize(viewport) { invariant(!this.destroyed, 'Viewer is destroyed'); this.updateViewport(viewport); this.refresh() }
   cameraInput(c = this.camera) {
@@ -224,7 +245,7 @@ class LightweightViewerRuntime extends ViewCamera {
     if (!this.scene || this.destroyed || this.paused) return false
     const projection = this.guardCamera(), input = this.cameraInput()
     const previous = this.scene.view
-    this.cameraPreviewChanged = !previous || Object.keys(input).some(key => {
+    this.cameraPreviewChanged = !previous || input.verticalFov !== previous.verticalFov || Object.keys(input).some(key => {
       return !Number.isFinite(previous[key]) || Math.abs(input[key] - previous[key]) >
         (key === 'range' || key === 'targetHeight' ? 1e-5 : 1e-10)
     })
@@ -426,7 +447,7 @@ class LightweightViewerRuntime extends ViewCamera {
     // A camera proposal can update lastFrame before the next draw. Keep
     // only the identity and matrices of the last submitted terrain pass.
     const frame = this.scene.frame
-    this.presented = {snapshot, budget: this.budget, epoch: this.scene.pipeline.surfaceEpoch,
+    this.presented = {snapshot, budget: this.budget, fovRadians: this.fovRadians, epoch: this.scene.pipeline.surfaceEpoch,
       id: spec.id, projection: frame?.projection, logDepth: frame?.logDepth, cull: frame?.cull}
     if (this.displayId !== spec.id) {
       this.displayId = spec.id
@@ -459,7 +480,7 @@ class LightweightViewerRuntime extends ViewCamera {
   }
   panGround(dx, dy, anchor) {
     if (!this.lastFrame) return false
-    const actual = this.camera, desired = this.requestedCamera || actual
+    const actual = this.inputCamera(), desired = this.requestedCamera || actual
     const center = {x: this.budget.cssWidth / 2, y: this.budget.cssHeight / 2}
     // The grabbed point, not the viewport center, determines the translation.
     // In sky, use a center reference instead of an unbounded grazing ray.
@@ -549,16 +570,17 @@ class LightweightViewerRuntime extends ViewCamera {
     }
   }
   applyZoomScale(value, name, anchor, newGesture = true) {
-    invariant(this.camera.model !== 'eye', 'Zoom requires an orbit view')
+    const actual = this.inputCamera()
+    invariant(actual.model !== 'eye', 'Zoom requires an orbit view')
     const scale = finiteNumber(value, name || 'Zoom scale')
     invariant(scale > 0, (name || 'Zoom scale') + ' must be positive')
     const camera = this.editCamera('zoom')
     // New outward gestures start at the accepted range. Packets remain
     // reciprocal until a represented ground limit saturates the range.
-    if (newGesture && scale > 1 && camera.distance < this.camera.distance - 1e-5) {
-      Object.assign(camera, this.panProposal || this.camera)
+    if (newGesture && scale > 1 && camera.distance < actual.distance - 1e-5) {
+      Object.assign(camera, this.panProposal || actual)
     }
-    const reference = this.zoomReference(this.panProposal || this.camera, anchor), previous = camera.distance
+    const reference = this.zoomReference(this.panProposal || actual, anchor), previous = camera.distance
     const limits = this.rangeLimits()
     camera.distance = clamp(previous * scale, limits.minimum, limits.maximum)
     this.reanchorZoom(camera, reference)

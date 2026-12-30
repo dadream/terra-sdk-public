@@ -32,7 +32,7 @@ function pickDisplayedGround(runtime, {x, y}) {
   if (x < 0 || x >= cssWidth || y < 0 || y >= cssHeight) return null
   const u = x / cssWidth, v = y / cssHeight
   const ray = cameraRay(snapshot, u * physicalWidth, v * physicalHeight,
-    physicalWidth, physicalHeight, Math.fround(runtime.fovRadians))
+    physicalWidth, physicalHeight, Math.fround(frame.fovRadians ?? runtime.fovRadians))
   const reference = runtime.options.terrain === false, radius = runtime.manifest.radius
   const view = snapshot.viewMatrix, d = ray.direction
   const forward = -(d[0] * view[8] + d[1] * view[9] + d[2] * view[10])

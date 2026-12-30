@@ -445,10 +445,17 @@ class TerraViewer {
     }
     return {
       getView: () => viewerCall('camera_failed', () => this.runtime.getView()),
+      getVerticalFovRadians: () => viewerCall('camera_failed', () => {
+        invariant(!this.destroyed, 'Viewer is destroyed')
+        return this.runtime.fovRadians
+      }),
+      setVerticalFovRadians: value => viewerCall('invalid_camera_change', () =>
+        this.runtime.setVerticalFovRadians(value)),
       getTerrainState: () => viewerCall('camera_failed', () => this.runtime.getTerrainState()),
       retryTerrain: () => viewerCall('camera_failed', () => this.runtime.retryTerrain()),
       walkBy: async change => {
         try {
+          invariant(!this.runtime.getView().fixedPosition, 'Walking is disabled at a fixed position')
           cancelMotion(); this.runtime.cancelAnimation()
           return await this.runtime.walkController.start(change)
         } catch (cause) { throw viewerError(cause.code || 'camera_walk_failed', cause) }
@@ -814,8 +821,9 @@ class TerraViewer {
         longitudeDegrees: center[0], latitudeDegrees: center[1], heightMeters: 0
       }
       const limits = this.runtime.rangeLimits()
+      // Applying the returned orbit view restores the creation FOV.
       const altitude = this.runtime.manifest.radius * maximumAngle /
-        Math.tan(this.runtime.fovRadians / 2)
+        Math.tan((this.runtime.initialFovRadians ?? this.runtime.fovRadians) / 2)
       current.rangeMeters = clamp(altitude * (1 + padding / 100), limits.minimum, limits.maximum)
     }
     current.headingDegrees = 0

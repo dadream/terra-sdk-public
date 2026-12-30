@@ -28,6 +28,8 @@ export interface OrbitViewState {
 export interface EyeViewState {
   schema: 'terra.eye-view.v1'
   mode: 'globe'
+  /** Locks walking and position animation. Allows runtime FOV changes. */
+  fixedPosition?: boolean
   position: {longitudeDegrees: number; latitudeDegrees: number; heightMeters: number}
   headingDegrees: number
   /** Positive above the local horizon; -89.5..89.5 degrees. */
@@ -361,6 +363,11 @@ export interface CameraApi {
   stopMotion(): boolean
   getMotionState(): CameraMotionState | null
   getView(): ViewState
+  /** Current vertical field of view in radians, in every camera mode. */
+  getVerticalFovRadians(): number
+  /** Fixed globe eye views only. Must be between 0 and PI, exclusive.
+   * Leaving the fixed view or resetting restores the creation FOV. */
+  setVerticalFovRadians(value: number): void
   getTerrainState(): CameraTerrainState
   retryTerrain(): void
   /** Ground-following command, at most 100m; missing terrain parks movement.
