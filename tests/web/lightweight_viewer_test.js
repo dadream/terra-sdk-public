@@ -49,16 +49,21 @@ void (async () => {
       url_template:location.origin+'/tile.png'}
     const initial=api.createTmsImagerySource({id:'roots',url:location.origin+'/tile.png',texture})
     for(const type of ['webgl','webgl2']) for(const execution of ['direct','worker']) {
-      const canvas=document.createElement('canvas'), profile='desktop'
+      const canvas=document.createElement('canvas')
+      const requested=type==='webgl'?'desktop':execution==='worker'?'mobile':undefined
       Object.assign(canvas.style,{width:'256px',height:'160px',display:'block'})
       document.body.prepend(canvas)
       const gl=canvas.getContext(type,{depth:true,alpha:false,antialias:false,preserveDrawingBuffer:true})
       assert(gl,type+' unavailable');contexts.push(gl)
       const Viewer=api.TerraViewer
-      const viewer=await Viewer.create({mode:'globe',dataset:manifest,imagery:initial,canvas,gl,profile,
+      let transports=0
+      const viewer=await Viewer.create({mode:'globe',dataset:manifest,imagery:initial,canvas,gl,profile:requested,
+        configureImageTransport(){++transports},
         serviceOrigin:location.origin,wasmUrl:'terra_batch.wasm',workerUrl:execution==='worker'?'public-worker.js':null,
         viewport:{width:256,height:160,devicePixelRatio:1}, initialTarget:{longitudeDegrees:116.4074,latitudeDegrees:39.9042}})
       owners.push(viewer)
+      const {profile}=viewer.getStatus()
+      assert(profile==='desktop' && transports===1,'Web profile and image transport must agree for '+requested)
       const settle=async()=>until(()=>{
         const state=viewer.getStatus()
         if(state.error) throw Error(state.error)

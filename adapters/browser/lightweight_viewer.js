@@ -3,6 +3,7 @@
 const api = require('../../sdk/js/api/viewer_api')
 const {validateAfterDraw} = require('./fenced_validation')
 const {LightweightViewerRuntime} = require('../../sdk/js/runtime/lightweight_viewer')
+const {profileName} = require('../../sdk/js/runtime/lightweight_profile')
 const {viewerRequestTransport, viewerManifest} = require('../../sdk/js/transport/viewer_request')
 const {TerrainCoreFacade} = require('../wasm/lightweight/core_facade')
 const {TerrainCoreWorkerFacade} = require('../wasm/lightweight/core_worker_facade')
@@ -29,13 +30,12 @@ async function createRuntime(options) {
   const imagePlatform = options.fetchTextures ? {fetch: options.fetchTextures, AbortController: view.AbortController,
     setTimeout: view.setTimeout.bind(view), clearTimeout: view.clearTimeout.bind(view)} : view
   const wasmUrl = new view.URL(options.wasmUrl || 'terra_sdk.wasm', canvas.ownerDocument.baseURI).href
-  const profile = view.matchMedia && view.matchMedia('(pointer: coarse)').matches ? 'mobile' : 'desktop'
-  const effectiveProfile = options.profile || profile
-  const desktop = effectiveProfile === 'desktop'
+  const profile = profileName(options.profile)
+  const desktop = profile === 'desktop'
   const imageTransport = createBrowserTransport(imagePlatform, {cacheMode})
   // A desktop host can decorate its own transport after all option overrides.
   if (desktop) options.configureImageTransport?.(imageTransport, imagePlatform, view.location?.origin, options)
-  const maximumConcurrentDecodes = browserDecodeConcurrency(effectiveProfile)
+  const maximumConcurrentDecodes = browserDecodeConcurrency(profile)
   const worker = options.workerUrl && (options.workerFactory || view.Worker)
   return LightweightViewerRuntime.create(options, {
     profile,

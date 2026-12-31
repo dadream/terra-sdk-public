@@ -2,13 +2,12 @@
 
 const {requireInspectedImage} = require('../../sdk/js/imagery/encoded_image')
 const {quoteImage, maximumImageQuote, checkDecodedShape} = require('../../sdk/js/imagery/image_decode_budget')
+const {profileName, decodeConcurrency: BROWSER_DECODE_CONCURRENCY} = require('../../sdk/js/runtime/lightweight_profile')
 
 const bitmapOptions = Object.freeze({imageOrientation: 'from-image', premultiplyAlpha: 'none', colorSpaceConversion: 'none'})
-const BROWSER_DECODE_CONCURRENCY = Object.freeze({desktop: 6, mobile: 3, mini: 2})
 
 function browserDecodeConcurrency(profile) {
-  return Object.prototype.hasOwnProperty.call(BROWSER_DECODE_CONCURRENCY, profile)
-    ? BROWSER_DECODE_CONCURRENCY[profile] : BROWSER_DECODE_CONCURRENCY.mini
+  return BROWSER_DECODE_CONCURRENCY[profileName(profile)]
 }
 
 function createBrowserImageDecoder(platform, {maximumConcurrent = BROWSER_DECODE_CONCURRENCY.desktop} = {}) {

@@ -282,7 +282,7 @@ export interface TerrainRequestTask {
 
 export interface ViewerCreateOptions {
   canvas: unknown
-  /** Lightweight quality and managed-memory preset, selected once at creation. */
+  /** Web defaults to 'desktop' for all pointer types. Legacy 'mobile' is an alias for 'desktop'. */
   profile?: 'mini' | 'mobile' | 'desktop'
   /** Browser URLs are resolved relative to the document. A null workerUrl selects Direct. */
   wasmUrl?: string

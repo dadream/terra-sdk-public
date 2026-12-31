@@ -1,4 +1,4 @@
-# TerraViewer API · 桌面 Web 0.4.0
+# TerraViewer API · 桌面 Web 0.4.1
 
 [快速上手](QUICKSTART.md) · [架构](ARCHITECTURE.md) · [数据与影像](DATA_AND_IMAGERY.md) · [发行说明](RELEASE_NOTES.md)
 
@@ -12,12 +12,14 @@ Web 包中的 `terra_viewer.d.ts` 列出完整参数和返回类型。ESM 从 `@
 | --- | --- |
 | `canvas`、`viewport` | 传入已挂载的画布，以及 CSS 像素宽高 `width`、`height` 与像素比 `devicePixelRatio`。尺寸变化时调用 `viewer.resize(viewport)` |
 | `mode` | `'globe'` 使用经纬度，`'planar'` 使用数据集的平面坐标 |
+| `profile` | Web 默认 `'desktop'`，触控与鼠标共用配置。兼容旧值 `'mobile'`，实际使用 `'desktop'`。`'mini'` 仍为独立档位 |
+| `maximumResourceBytes`、`maximumTerrainMeshBytes`、`maximumImageryBytes` | 分别限制受管总预算、地形网格和影像纹理，单位为字节。只可收紧[默认上限](ARCHITECTURE.md#执行与内存) |
 | `verticalFovRadians` | 创建时的垂直视场角，单位为弧度，默认值为 `Math.PI / 6` |
 | `serviceOrigin`、`manifestPath` | 配置 Terra v1 服务。已有清单对象时可用 `manifest`，相对记录路径仍需能解析到数据服务 |
 | `terrain: false` | 仅 Globe 可用，改为零高程参考球面。同时提供含纹理描述的图源或 `imagery: false`，省略地形清单及地形层级配置 |
 | `imagery` | 传入图源，或省略以使用清单中的影像。Globe 传 `false` 关闭影像 |
 | `workerUrl`、`wasmUrl` | ESM 默认按模块相对位置加载。使用全局脚本时显式指定对应文件，`workerUrl: null` 选择 Direct |
-| `terrainPixelError`、`imageryPixelError` | 控制地形和影像的屏幕误差目标。桌面默认均为 1.25 CSS 像素。调整时一并检查内存占用与加载时间 |
+| `terrainPixelError`、`imageryPixelError` | 控制地形和影像的屏幕误差目标。Web 默认均为 1.25 CSS 像素。调整时一并检查内存占用与加载时间 |
 
 ## 一次点击能取到什么
 

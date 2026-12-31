@@ -5,9 +5,17 @@ const desktopWeb = typeof TERRA_DESKTOP_WEB === 'undefined' || TERRA_DESKTOP_WEB
 const MiB = 1048576
 const presets = Object.freeze({
   mini: {dpr: 1.75, sse: 1.8, wasm: 36, input: 8, cpu: 48, geometry: 12, textures: 36, tiles: 96, records: 5, heights: 15, maxHorizonFragments: 48},
-  mobile: {dpr: 2, sse: 1.5, wasm: 64, input: 12, cpu: 80, geometry: 24, textures: 96, tiles: 256, records: 10, heights: 26, maxHorizonFragments: 72},
   desktop: {dpr: 2, sse: 1.25, wasm: 160, input: 16, cpu: 184, geometry: 80, textures: 192, tiles: 384, records: 20, heights: 80, maxHorizonFragments: 150}
 })
+const decodeConcurrency = Object.freeze({desktop: 6, mini: 2})
+
+// Resolve the legacy spelling before either the browser or the terrain
+// runtime selects transports, scheduling and grid-dependent resource limits.
+function profileName(name = 'desktop') {
+  if (name === 'mobile') return 'desktop'
+  if (!Object.prototype.hasOwnProperty.call(presets, name)) throw Error('Unknown terrain quality profile')
+  return name
+}
 
 function cap(options, key, fallback) {
   if (options[key] === undefined) return fallback
@@ -23,12 +31,12 @@ const desktopGrids = {
     geometry:240, textures:256, tiles:768, surface:416}
 }
 
-function lightweightProfile(name, options = {}, dimension = 64) {
-  if (!Object.prototype.hasOwnProperty.call(presets, name)) throw Error('Unknown terrain quality profile')
+function lightweightProfile(requested, options = {}, dimension = 64) {
+  const name = profileName(requested)
   const browserDesktop = desktopWeb && name === 'desktop'
   const grid = browserDesktop && (dimension === 128 || dimension === 256) ? desktopGrids[dimension] : null
   const value = grid || presets[name]
-  const framebufferBytes = (name === 'mini' ? 6 : name === 'mobile' ? 12 : 32) * MiB
+  const framebufferBytes = (name === 'mini' ? 6 : 32) * MiB
   const baselineTotal = (value.cpu + (name === 'desktop' ? 200 : value.geometry + value.textures)) * MiB
   // Keep separate CPU headroom for transfer/Worker jobs and GPU feedback.
   const baseDesktopTotal = (value.cpu + (grid ? grid.surface : 216)) * MiB + framebufferBytes
@@ -47,15 +55,13 @@ function lightweightProfile(name, options = {}, dimension = 64) {
   const textures = cap(options, 'maximumImageryBytes', Math.min(value.textures * MiB, surfaceGpu))
   const residentInput = name === 'desktop'
     ? (input >= 16 * MiB ? Math.floor(input / 2) : input >= 8 * MiB ? Math.floor(input / 4) : 0)
-    : name === 'mobile'
-      ? (input >= 8 * MiB ? Math.floor(input / 3) : 0)
-      : (input >= 8 * MiB ? Math.floor(input / 4) : 0)
-  const maximumConcurrentDecodes = name === 'desktop' ? 6 : name === 'mobile' ? 3 : 2
+    : (input >= 8 * MiB ? Math.floor(input / 4) : 0)
+  const maximumConcurrentDecodes = decodeConcurrency[name]
   // Wider HTTP/2 or sharded GET windows are opt-in. Physical requests still
   // reserve the full encoded response workspace and share the same CPU cap.
   const imageryConcurrentRequests = cap(options, 'maximumTextureRequests',
-    browserDesktop && options.maximumTextureRequests !== undefined ? 48 : name === 'desktop' ? 8 : name === 'mobile' ? 6 : 4)
-  const terrainConcurrentRequests = cap(options, 'maximumTerrainRequests', name === 'desktop' ? 8 : name === 'mobile' ? 4 : 3)
+    browserDesktop && options.maximumTextureRequests !== undefined ? 48 : name === 'desktop' ? 8 : 4)
+  const terrainConcurrentRequests = cap(options, 'maximumTerrainRequests', name === 'desktop' ? 8 : 3)
   const maxHorizonFragments = cap(options, 'maxHorizonFragments', value.maxHorizonFragments)
   return {name, framebufferBytes, dpr: value.dpr, sse: value.sse, maxHorizonFragments,
     core: {maximumMemoryBytes: wasm, recordBytes: Math.min(geometry, value.records * MiB, Math.floor(grid ? wasm * value.records / value.wasm : wasm / 5)),
@@ -69,4 +75,4 @@ function lightweightProfile(name, options = {}, dimension = 64) {
       maximumConcurrentDecodes, imageryConcurrentRequests, terrainConcurrentRequests,
       maximumConcurrentRequests: imageryConcurrentRequests, mipmaps: name === 'desktop'}}
 }
-module.exports = {lightweightProfile}
+module.exports = {lightweightProfile, profileName, decodeConcurrency}
