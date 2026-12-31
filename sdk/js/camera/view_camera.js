@@ -342,6 +342,10 @@ class ViewCamera {
     if (!changed) return
     const camera = this.editCamera(zoomChanged ? 'zoom' : headingDegrees || tiltDegrees ? 'orbit' : 'pan',
       value.orbitGesture, tiltDegrees)
+    if (value.turnAnchor && this.turnGesture !== value.orbitGesture) {
+      this.turnGesture = value.orbitGesture
+      this.turnReference = this.zoomReference(this.inputCamera(), value.turnAnchor)
+    }
     if (panX || panY) {
       this.applyPanPixels(panX, panY, value.panAnchor)
     }
@@ -350,6 +354,7 @@ class ViewCamera {
       headingDegrees * DEGREES_TO_RADIANS)
     camera.tiltRadians = clamp(camera.tiltRadians -
       tiltDegrees * DEGREES_TO_RADIANS, MIN_TILT_RADIANS, MAX_TILT_RADIANS)
+    if (value.turnAnchor) this.reanchorZoom(camera, this.turnReference)
     if (this.interactionActive && this.previewCamera()) {
       this.scheduleInteractionRefresh(continuousWheel && zoomChanged && !panX && !panY && !headingDegrees && !tiltDegrees)
       return

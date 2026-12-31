@@ -1,4 +1,4 @@
-# TerraViewer API · 桌面 Web 0.4.1
+# TerraViewer API · 桌面 Web 0.5.0
 
 [快速上手](QUICKSTART.md) · [架构](ARCHITECTURE.md) · [数据与影像](DATA_AND_IMAGERY.md) · [发行说明](RELEASE_NOTES.md)
 
@@ -62,6 +62,12 @@ canvas.addEventListener('click', onClick)
 | `viewer.setRoute / getRouteView / clearRoute` | 显示、取景与清除路线 |
 | `viewer.pause / resume / resize` | 处理后台、恢复、尺寸及 DPR 变化 |
 | `viewer.destroy()` | 解除宿主事件与输入绑定后调用并等待完成。调用方负责取消自身的异步加载 |
+
+## 双指手势与跨极浏览
+
+创建 Viewer 时可传入 `interaction: { twoFingerMode: 'dominant' }`，也可用 `viewer.interaction.setOptions({ twoFingerMode: 'dominant' })` 切换。默认的 `'combined'` 保持组合手势。选择 `'dominant'` 后，控制器根据双指的初始位移区分捏合缩放、扭转和同向上下滑动，在本次双指接触期间只执行一个动作。扭转时画面跟随手指转动，和相机航向的正方向相反。缩放与扭转尽量保持初始中点的地物位置。
+
+地球模式下可平移越过南北极。目标纬度仍在 ±90° 之间。经过极点时局部正北方向改变，经度和相对于正北的航向可同时改变约 180°。极点本身没有唯一的地理北向，应用可在此时暂缓刷新指北针并禁用回正。
 
 ## 固定眼位与视场角
 

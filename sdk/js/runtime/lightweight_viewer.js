@@ -2,7 +2,7 @@
 
 const {ViewCamera, PlanarViewCamera, normalizeAtmosphereOptions, wrapDegrees} = require('../camera/view_camera')
 const {TerrainWalk} = require('../camera/terrain_walk')
-const {cameraRay, rotateBetween, sphereHit} = require('../camera/camera_rays')
+const {cameraRay, dot, rotateBetween, sphereHit} = require('../camera/camera_rays')
 const {groundIntersection} = require('../terrain/ground_envelope')
 const {ResidentEyeGround} = require('../terrain/resident_eye_ground')
 const {lightweightProfile} = require('./lightweight_profile')
@@ -29,6 +29,16 @@ const DRAG_RANGE_RATIO = 1.1
 const resolvedImage = (scene, spec) => spec && Number.isFinite(spec.imageryError) &&
   spec.imageryError <= scene.targetPixelError * 1.001 &&
   (!desktopFlight || !spec.imageryCoherence || spec.imageryCoherence.coherent === true)
+// Include the finger position as well as the target. A wide view may
+// grab a pole even when the viewport centre is at a moderate latitude.
+function polarTransportWeight(lat, nextLat, deltaLon, hit, point) {
+  if (Math.cos(deltaLon) < 0) return 1
+  const latitude = p => Math.atan2(Math.abs(p[1]), Math.hypot(p[0], p[2]))
+  const extent = Math.max(Math.abs(lat), Math.abs(nextLat), latitude(hit), latitude(point))
+  const u = clamp((extent / radians - 75) / 10, 0, 1)
+  return u*u*(3 - 2*u)
+}
+
 function modelManifest(raw, options) {
   const globe = options.mode === 'globe', custom = options.imagery
   invariant(globe || custom !== false, 'imagery: false requires globe mode')
@@ -498,6 +508,10 @@ class LightweightViewerRuntime extends ViewCamera {
     if (this.manifest.radius) {
       // Shift the pivot by the accepted camera's movement without changing
       // the range or tilt axis of the gesture.
+      if (moved.yawRadians !== actual.yawRadians) {
+        const delta = moved.yawRadians - actual.yawRadians
+        desired.yawRadians = wrapDegrees((desired.yawRadians + delta) / radians) * radians
+      }
       desired.longitudeDegrees = wrapDegrees(desired.longitudeDegrees +
         wrapDegrees(moved.longitudeDegrees - actual.longitudeDegrees))
       desired.latitudeDegrees = clamp(desired.latitudeDegrees + moved.latitudeDegrees - actual.latitudeDegrees, -90, 90)
@@ -549,8 +563,13 @@ class LightweightViewerRuntime extends ViewCamera {
     if (!reference) return
     const {cssWidth: w, cssHeight: h} = this.budget, {x, y, point} = reference
     const radius = this.manifest.radius
-    for (let i = 0; i < (radius ? 3 : 1); ++i) {
-      const ray = cameraRay(this.projectionFor(camera), x, y, w, h, this.fovRadians)
+    // Ordinary pans keep local north fixed. Near the poles that basis can
+    // turn through 180 degrees in one packet. Carry the camera's right axis
+    // with the surface point, then recover heading in the new tangent plane.
+    let iterations = radius ? 3 : 1
+    for (let i = 0; i < iterations; ++i) {
+      const snapshot = this.projectionFor(camera)
+      const ray = cameraRay(snapshot, x, y, w, h, this.fovRadians)
       if (!radius) {
         if (Math.abs(ray.direction[2]) < 1e-8) break
         const t = (point[2] - ray.origin[2]) / ray.direction[2]
@@ -563,8 +582,26 @@ class LightweightViewerRuntime extends ViewCamera {
         const lon = camera.longitudeDegrees * radians, lat = camera.latitudeDegrees * radians
         const next = rotateBetween([Math.cos(lat)*Math.sin(lon), Math.sin(lat), Math.cos(lat)*Math.cos(lon)], hit, point)
         if (!next) break
-        camera.longitudeDegrees = wrapDegrees(Math.atan2(next[0], next[2]) / radians)
-        camera.latitudeDegrees = Math.asin(clamp(next[1], -1, 1)) / radians
+        const horizontal = Math.hypot(next[0], next[2])
+        const nextLon = horizontal > 1e-10 ? Math.atan2(next[0], next[2]) : lon
+        const nextLat = Math.atan2(next[1], horizontal)
+        if (i === 0) {
+          const weight = polarTransportWeight(lat, nextLat, nextLon - lon, hit, point)
+          if (weight > 0) {
+            const right = rotateBetween(snapshot.viewMatrix.subarray(0, 3), hit, point)
+            const east = [Math.cos(nextLon), 0, -Math.sin(nextLon)]
+            const north = [-Math.sin(nextLon)*Math.sin(nextLat), Math.cos(nextLat), -Math.cos(nextLon)*Math.sin(nextLat)]
+            const yaw = Math.atan2(-dot(right, north), dot(right, east))
+            const delta = yaw - camera.yawRadians
+            const heading = camera.yawRadians + weight * Math.atan2(Math.sin(delta), Math.cos(delta))
+            camera.yawRadians = Math.atan2(Math.sin(heading), Math.cos(heading))
+            // The full rotation satisfies the grab exactly. In the transition
+            // band refine the residual with the new heading held constant.
+            iterations = weight === 1 ? 1 : 4
+          }
+        }
+        camera.longitudeDegrees = wrapDegrees(nextLon / radians)
+        camera.latitudeDegrees = nextLat / radians
         if (Math.hypot(...hit.map((v, j) => v - point[j])) < .01) break
       }
     }

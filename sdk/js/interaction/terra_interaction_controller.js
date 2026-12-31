@@ -1,5 +1,6 @@
 const DEFAULT_OPTIONS = {
   mode: 'move',
+  twoFingerMode: 'combined',
   rotateEnabled: true,
   tiltEnabled: true,
   inertiaEnabled: true,
@@ -98,6 +99,8 @@ class TerraInteractionController {
       value.mode !== 'look') {
       throw new Error('Interaction mode must be move or look')
     }
+    if (value.twoFingerMode !== undefined && !['combined', 'dominant'].includes(value.twoFingerMode))
+      throw new Error('Two-finger mode must be combined or dominant')
     const numeric = ['deadZonePixels', 'inertiaMinimumPixelsPerMs',
       'inertiaMaximumDurationMs', 'inertiaDecayPerFrame']
     numeric.forEach((name) => {
@@ -205,7 +208,49 @@ class TerraInteractionController {
     }
   }
 
+  // Browser contacts arrive separately. Wait for enough travel to tell
+  // staggered vertical motion from a twist, then keep one action until a
+  // finger changes. Keep the original midpoint as the world anchor.
+  updateDominantGesture(pointers) {
+    const active = this.active, start = active.startPointers
+    const initial = centroid(start), current = centroid(pointers)
+    const span = distance(pointers), original = distance(start)
+    if (span < 20) return
+    if (original < 20) {
+      // Start measuring once the contacts are far enough apart to get
+      // a stable angle. A close start must not disable the entire pinch.
+      active.startPointers = pointers
+      return
+    }
+    if (!active.action) {
+      const travel = pointers.map((p,i) => Math.hypot(p.x - start[i].x, p.y - start[i].y))
+      if (Math.min(...travel) < 3 && Math.max(...travel) < 22) return
+      const twist = Math.abs(wrapDegrees(angleDegrees(pointers) - angleDegrees(start)))
+      const arc = twist * Math.PI / 360 * original, spread = Math.abs(span - original)
+      const dx = Math.abs(current.x - initial.x), dy = Math.abs(current.y - initial.y)
+      const a = pointers[0].y - start[0].y, b = pointers[1].y - start[1].y
+      if (this.options.tiltEnabled && a*b > 0 && Math.min(Math.abs(a), Math.abs(b)) >= 4 &&
+          dy >= 10 && dx < dy*.55 && Math.abs(a-b) <= Math.max(16, dy*.55) && spread <= Math.max(14, dy*.6))
+        active.action = 'tilt'
+      else if (spread >= Math.max(6, .05*original) && spread >= arc*1.35)
+        active.action = 'zoom'
+      else if (this.options.rotateEnabled && twist >= 8 && arc >= 5 && arc > spread*.65)
+        active.action = 'turn'
+      else return
+      if (active.action !== 'zoom') this.options.onOrbitBegin?.(active.gesture)
+    }
+    const previous = active.sample || start
+    active.sample = pointers
+    this.markActiveMoved()
+    if (active.action === 'zoom') this.queue({zoomScale:distance(previous)/span, anchor:initial})
+    else if (active.action === 'tilt')
+      this.queue({tiltDegrees:(centroid(previous).y-current.y)*.2, orbitGesture:active.gesture})
+    else this.queue({headingDegrees:wrapDegrees(angleDegrees(previous)-angleDegrees(pointers)),
+      turnAnchor:initial, orbitGesture:active.gesture})
+  }
+
   updatePinch(pointers) {
+    if (this.options.twoFingerMode === 'dominant') return this.updateDominantGesture(pointers)
     const active = this.active, start = active.startPointers
     const previous = active.moved ? active.lastPointers : start
     const previousDistance = distance(previous)
@@ -368,6 +413,7 @@ class TerraInteractionController {
     if (!this.pending.panAnchor) this.pending.panAnchor = change.panAnchor
     this.pending.zoomScale *= change.zoomScale || 1
     if (change.wheelStart) this.pending.wheelStart = true
+    if (change.turnAnchor) this.pending.turnAnchor = change.turnAnchor
     this.pending.anchor = change.anchor || this.pending.anchor
     this.pending.headingDegrees += change.headingDegrees || 0
     this.pending.tiltDegrees += change.tiltDegrees || 0

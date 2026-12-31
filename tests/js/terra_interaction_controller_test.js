@@ -411,7 +411,36 @@ function testDefaultTimersDoNotBindController() {
   } finally { global.setTimeout = originalSet; global.clearTimeout = originalClear }
 }
 
+function testDominantGestures() {
+  function gesture(updates, halfSpan=60) {
+    const {controller,camera,clock}=create({twoFingerMode:'dominant'})
+    controller.begin({pointers:[pointer(1,100-halfSpan,100),pointer(2,100+halfSpan,100)],timeMs:0})
+    updates.forEach((xy,i)=>controller.update({
+      pointers:[pointer(1,xy[0],xy[1]),pointer(2,xy[2],xy[3])],timeMs:10+i*10
+    }))
+    clock.tick()
+    return camera.changes[0]
+  }
+  const closeStart=gesture([[88,100,112,100],[76,100,124,100]],7)
+  assert.strictEqual(closeStart.zoomScale,.5)
+  assert.strictEqual(closeStart.headingDegrees,0)
+  const tilt=gesture([[40,85,160,100],[40,80,160,92],[40,40,160,40]])
+  assert(Math.abs(tilt.tiltDegrees-12)<1e-8)
+  assert.strictEqual(tilt.headingDegrees,0)
+  const zoom=gesture([[30,99,170,101],[10,91,190,109]])
+  assert(zoom.zoomScale<.67)
+  assert.strictEqual(zoom.headingDegrees,0)
+  assert.deepStrictEqual(zoom.anchor,{x:100,y:100})
+  for(const sign of [-1,1]){
+    const spin=gesture([[100-30*Math.sqrt(3),100-30*sign,100+30*Math.sqrt(3),100+30*sign]])
+    assert(Math.abs(spin.headingDegrees+sign*30)<1e-8)
+    assert.deepStrictEqual(spin.turnAnchor,{x:100,y:100})
+    assert.strictEqual(spin.zoomScale,1)
+  }
+}
+
 function main() {
+  testDominantGestures()
   testMoveDeadZoneAndFrameMerge()
   testTapDoesNotActivateInteraction()
   testMergedInputPreservesDisplacement()

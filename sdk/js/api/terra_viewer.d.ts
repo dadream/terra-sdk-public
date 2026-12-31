@@ -163,6 +163,8 @@ export interface PickedPoi {
 
 export interface InteractionOptions {
   mode?: 'move' | 'look'
+  /** Lock a two-finger gesture to zoom, tilt or screen rotation. Defaults to combined. */
+  twoFingerMode?: 'combined' | 'dominant'
   rotateEnabled?: boolean
   tiltEnabled?: boolean
   inertiaEnabled?: boolean

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(TerraSdk VERSION 0.4.1 LANGUAGES C CXX)
+project(TerraSdk VERSION 0.5.0 LANGUAGES C CXX)
 set(TERRA_BUILD_BATCH_CONTRACT OFF CACHE BOOL "Repository-only tests")
 if(EMSCRIPTEN)
     add_subdirectory(adapters/wasm/lightweight)
