@@ -25,6 +25,8 @@ typedef struct terra_config {
   uint32_t maximum_nodes, record_bytes, height_bytes, data_level_count; /* 0 unknown, otherwise declared last DEM level + 1 */
   double radius, height_scale;
   double minimum_u, minimum_v, maximum_u, maximum_v;
+  /* reserved=0 for one root. A nonzero planar matrix depth appends
+     (column,row,min_height,max_height) int32 tuples inside struct_size. */
   uint32_t planar_level, reserved;
 } terra_config;
 

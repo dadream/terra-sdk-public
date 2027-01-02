@@ -122,7 +122,7 @@ class TerrainScene{
     const t=this;t.adapter=imageGrid(im)
     if(!m||!_if(m.radius)||m.radius<0||typeof tu!=='function'||!_ii(mtb)||mtb<1||
         !_ii(mt)||(t.adapter.terrainOnly?!m.radius:mt<im.level_zero_rows*im.level_zero_columns))throw Error('Invalid scene config')
-    const dm=m.patchDimension||64,subdivided=m.radius>0&&[64,128,256].includes(dm)
+    const dm=m.patchDimension||64,subdivided=(m.radius>0||im.maximum_level>2)&&[64,128,256].includes(dm)
     // A doubled patch covers twice the span at the same sample spacing.
     const ms=(df?(preferVisible?6:4):MINI_MAX_SUBTILE_DEPTH)+(subdivided?Math.log2(dm/64):0)
     Object.assign(t,{manifest:m,resolveTile:tu,maximumTileBytes:mtb,targetPixelError:tpe,maximumTiles:mt,onFrame,onState,onImageryIdle,
@@ -150,7 +150,7 @@ class TerrainScene{
         if(ev==='restored'&&t.view)pl.renderHAL.setViewport(t.view.width,t.view.height)
       }else t.scheduleFrame()
     })
-    t.navigation=new TerrainNavigation({pipeline:pl,source:t.source,recordUrl:ru,rootFragments:m.radius?16:2,
+    t.navigation=new TerrainNavigation({pipeline:pl,source:t.source,recordUrl:ru,rootFragments:m.radius?16:2*(m.planarAtlas?.cells.length||1),
       prioritizeInitialPrecision:df&&preferVisible&&m.radius>0,
       publish:t.publish.bind(t),
       onState:st=>{

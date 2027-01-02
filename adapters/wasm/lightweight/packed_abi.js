@@ -49,16 +49,19 @@ class PackedBatchCore {
       'Invalid terrain patch dimension')
     const maximumEncoded = (this.dimension + 1) * (this.dimension + 1) * 16 + 4096
     this.scratchBytes = 16384 + 2 * maximumEncoded
-    const pointer = this.exports.terra_alloc(SIZES[0]); this.refresh()
+    const atlas = config.planarAtlas
+    const bytes = SIZES[0] + (atlas ? 16 * atlas.cells.length : 0)
+    const pointer = this.exports.terra_alloc(bytes); this.refresh()
     requireValue(pointer, 'Cannot allocate terrain configuration')
     try {
-      this.u32(pointer, [SIZES[0], VERSION, this.dimension, config.maximumLevel === undefined ? 40 : config.maximumLevel,
+      this.u32(pointer, [bytes, VERSION, this.dimension, config.maximumLevel === undefined ? 40 : config.maximumLevel,
         option(config, 'maximumNodes', 4096), option(config, 'recordBytes', 4 * 1024 * 1024),
         option(config, 'heightBytes', 16 * 1024 * 1024), config.maximumDataLevel === undefined ? 0 : 1 + config.maximumDataLevel])
       const bounds = option(config, 'bounds', [-180, -90, 180, 90])
       requireValue(Array.isArray(bounds) && bounds.length === 4, 'Invalid terrain bounds')
       this.f64(pointer + 32, [config.radius, config.heightScale, ...bounds])
-      this.u32(pointer + 80, [option(config, 'planarLevel', 1), 0])
+      this.u32(pointer + 80, [option(config, 'planarLevel', 1), atlas?.depth || 0])
+      if (atlas) for (let i = 0; i < atlas.cells.length; i++) this.u32(pointer + 88 + 16*i, atlas.cells[i])
       this.context = this.exports.terra_create(pointer); this.refresh()
       requireValue(this.context, 'Invalid terrain configuration or exhausted capacity')
       this.scratch = this.exports.terra_alloc(this.scratchBytes); this.refresh()

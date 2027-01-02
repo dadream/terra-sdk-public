@@ -44,6 +44,10 @@ bool describe_cylindrical_texture_pattern(
     const lod_patch& patch, std::uint8_t fragment, std::uint32_t dimension,
     texture_grid_pattern& pattern);
 
+bool describe_planar_texture_pattern(const lod_patch& patch,
+    std::uint8_t fragment, std::uint32_t dimension, const core::bounds2d& bounds,
+    texture_grid_pattern& pattern);
+
 // Metadata-only preparation. Does not allocate position/UV payloads.
 surface_mesh_status describe_patch_surface(
     const lod_patch& patch, std::uint8_t fragment, std::uint32_t dimension,

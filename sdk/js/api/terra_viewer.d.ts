@@ -297,7 +297,10 @@ export interface ViewerCreateOptions {
   /** Opt in to measured Web Mercator parent selection above four rows.
    * Desktop WebGL2 only. Preserves imageryPixelError. Off by default. */
   mercatorParentOptimization?: boolean
+  /** CBDAM geometry depth per planar root, subject to node and memory budgets. */
   planarLevel?: number
+  /** Keep planar orbit targets on the resident terrain and lift the eye above it. */
+  planarFollowTerrain?: boolean
   mode: ViewerMode
   /** Globe only. Requires an explicit imagery source or imagery: false and no terrain manifest. */
   terrain?: false

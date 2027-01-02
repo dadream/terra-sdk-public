@@ -1,4 +1,4 @@
-# 第一次运行 Terra SDK 0.5.0 · 桌面 Web
+# 第一次运行 Terra SDK 0.6.0 · 桌面 Web
 
 [API 手册](API_REFERENCE.md) · [架构](ARCHITECTURE.md) · [数据与影像](DATA_AND_IMAGERY.md) · [发行说明](RELEASE_NOTES.md)
 
@@ -6,9 +6,9 @@
 
 | 目标 | 下载文件 | 使用方式 |
 | --- | --- | --- |
-| 在空目录查看示例 | `terra-sdk-0.5.0-web.tar.gz` | 解压到独立目录，保留其中的文件结构 |
-| 接入已有前端项目 | `terra-sdk-0.5.0-npm.tgz` | 直接从本地文件安装，导入 `@terra/sdk` |
-| 让智能体协助开发 | `terra-sdk-0.5.0-skills.tar.gz` | 解压获取三项 Skills 和同版五份文档，搭配 Web 或 npm 包使用 |
+| 在空目录查看示例 | `terra-sdk-0.6.0-web.tar.gz` | 解压到独立目录，保留其中的文件结构 |
+| 接入已有前端项目 | `terra-sdk-0.6.0-npm.tgz` | 直接从本地文件安装，导入 `@terra/sdk` |
+| 让智能体协助开发 | `terra-sdk-0.6.0-skills.tar.gz` | 解压获取三项 Skills 和同版五份文档，搭配 Web 或 npm 包使用 |
 
 ## 让智能体协助开发
 
@@ -35,7 +35,7 @@ python3 -m http.server 8000 --bind localhost
 把站点下载的 npm 包放到项目根目录。本版通过站点分发，以下安装命令直接读取该文件。
 
 ```sh
-npm install ./terra-sdk-0.5.0-npm.tgz
+npm install ./terra-sdk-0.6.0-npm.tgz
 ```
 
 在页面中放置一个有实际尺寸的画布，并让容器为默认署名提供定位基准。

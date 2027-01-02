@@ -123,8 +123,8 @@ class LightweightViewerRuntime extends ViewCamera {
       this.hal.prewarmGlobePrograms?.()
     this.core = await platform.createCore({...profile.core, radius: manifest.radius, dimension: manifest.patchDimension,
       heightScale: manifest.heightScale, maximumDataLevel: manifest.declaredMaximumDataLevel,
-      // Planar CBDAM has fixed level 0/1/2 cuts. Default to a cut that
-      // can address the source's finest quadrant (level 2 needs depth 1).
+      // A planar cut provides geometry. Image demand refines its UV grid independently.
+      planarAtlas: manifest.planarAtlas,
       planarLevel: options.planarLevel ?? (manifest.texture.maximum_level > 1 ? 2 : 1), bounds: [manifest.minimumU, manifest.minimumV, manifest.maximumU, manifest.maximumV]}, this.tasks)
     this.decoder = manifest.texture === noImagery ? null : platform.createDecoder()
     this.scene = new TerrainScene({...profile.pipeline, shaded: true, manifest, tasks: this.tasks, core: this.core, renderHAL: this.hal,
@@ -451,6 +451,40 @@ class LightweightViewerRuntime extends ViewCamera {
       else Promise.reject(error)
     }
   }
+  // Only query the resident cut. Never fetch a high-resolution height along a drag.
+  followPlanarGround(snapshot, spec) {
+    if (!this.options.planarFollowTerrain || this.manifest.radius || spec.root ||
+        this.followPending || this.paused || this.destroyed) return
+    const camera = this.camera
+    const {x,y,distance,yawRadians,tiltRadians,targetHeightMeters} = camera
+    const key = [x,y,distance,yawRadians,tiltRadians,spec.revision].join('/')
+    if (this.followKey === key) return
+    this.followKey = key
+    const [u,v,z] = snapshot.cameraPosition
+    const m = this.manifest
+    const underEye = u >= m.minimumU && u <= m.maximumU && v >= m.minimumV && v <= m.maximumV
+    this.followPending = Promise.all([this.scene.queryGround(x,y),
+      underEye ? this.scene.queryGround(u,v) : null]).then(([target,eye]) => {
+      if (this.destroyed || this.paused || this.camera !== camera || camera.x !== x || camera.y !== y ||
+          camera.distance !== distance || camera.yawRadians !== yawRadians || camera.tiltRadians !== tiltRadians ||
+          camera.targetHeightMeters !== targetHeightMeters || this.displayId !== spec.id) return
+      let height = target?.heightMeters ?? targetHeightMeters
+      if (Number.isFinite(eye?.heightMeters))
+        height = Math.max(height,eye.heightMeters + (this.options.minimumTerrainClearanceMeters ?? 2) - (z-targetHeightMeters))
+      if (Math.abs(height-targetHeightMeters) > .05) {
+        camera.targetHeightMeters = height
+        this.scheduleCameraRefresh()
+      }
+    }).catch(error => {
+      if (!this.destroyed && error.name !== 'AbortError') this.setStatus({phase:'ground-limited',error})
+    }).finally(() => {
+      this.followPending = null
+      if (!this.destroyed && !this.paused && this.presented && this.scene.pipeline.displayedCut &&
+          (this.displayId !== spec.id || this.camera.x !== x || this.camera.y !== y || this.camera.distance !== distance))
+        this.followPlanarGround(this.presented.snapshot, this.scene.pipeline.displayedCut.spec)
+    })
+  }
+
   present(snapshot) {
     this.lastFrame = snapshot
     const spec = this.scene.pipeline.displayedCut.spec
@@ -472,6 +506,7 @@ class LightweightViewerRuntime extends ViewCamera {
           this.cameraGround?.eyeHeightMeters<=this.groundDemands.options.activationHeightMeters)
         this.frameClock.enqueueWork('camera-ground-surface',()=>this.scheduleCameraRefresh())
     }
+    if (this.options.planarFollowTerrain) this.followPlanarGround(snapshot, spec)
     if (desktopFlight && !this.initialRootPresented && this.scene.pipeline.rootCut && this.scene.submitted > 0) {
       this.initialRootPresented = true
       if (this.initialFlightSurface) this.finishInitialFlightWait(this.frameClock.now())
@@ -835,6 +870,7 @@ class LightweightViewerRuntime extends ViewCamera {
           }
           if (failure) throw failure
         }
+        await this.followPending
         await Promise.all(this.pendingGround.values()); this.samples.clear()
       })()
     }

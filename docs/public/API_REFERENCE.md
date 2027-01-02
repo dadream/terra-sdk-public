@@ -1,4 +1,4 @@
-# TerraViewer API · 桌面 Web 0.5.0
+# TerraViewer API · 桌面 Web 0.6.0
 
 [快速上手](QUICKSTART.md) · [架构](ARCHITECTURE.md) · [数据与影像](DATA_AND_IMAGERY.md) · [发行说明](RELEASE_NOTES.md)
 
@@ -172,3 +172,11 @@ renderStatus()
 检查飞行中的纹理时，读取 `viewer.diagnostics.snapshot().imagery?.maximumBoundLevel`。它给出最近一帧可见绘制绑定的最高影像层级，无可用结果时为 `null`。某个区域已绑定高等级瓦片时，其他区域仍可能使用粗略影像。整幅视图的精度以 `scene.imagery.targetMet` 为准。
 
 加载中查看 `waitingReasons`。`settled` 表示当前没有待完成的工作且没有场景错误，达到来源或资源上限也可能进入此状态。需要最终精度时检查 `ready`，并处理 `source-limited`、`capacity-limited`、`degraded` 和 `failed`，避免无限等待。通过 `limitationReasons`、`terrain.targetMet` 和 `imagery.targetMet` 定位原因。网络恢复后可调用 `viewer.retryFailed()`。只记录必要状态和错误分类，分享前按[凭据和诊断说明](DATA_AND_IMAGERY.md#鉴权署名和故障排查)脱敏。
+
+
+## 平面地形选项
+
+平面场景设置 `mode: 'planar'`。服务可以返回单根地形或[平面分幅服务](DATA_AND_IMAGERY.md#平面分幅服务)的统一清单。相机、拾取和高程查询使用清单的平面米制坐标。
+
+- `planarLevel` 为每个根的几何细分深度。默认按影像源选择 1 或 2。可显式调整，以节点、记录和几何预算能容纳为限。每增加一级，完整细分所需的三角形数约翻倍。该值与影像瓦片层级相互独立。
+- `planarFollowTerrain: true` 让轨道相机跟随当前渲染地形的采样高程。默认关闭。采样只读取当前驻留网格，异步返回，不提供避障保证。

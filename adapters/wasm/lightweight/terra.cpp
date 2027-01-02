@@ -1,4 +1,5 @@
 #include "terra.h"
+#include "planar_atlas.hpp"
 #include <terra/frame/height_session.hpp>
 #include <terra/frame/height_query.hpp>
 
@@ -38,7 +39,7 @@ struct captured_cut {
   uint32_t handle = 0U;
   uint64_t revision = 0U;
   std::size_t count = 0U;
-  std::vector<terrain_surface> surfaces;
+  std::vector<atlas_surface> surfaces;
   bool complete() const { return surfaces.size() == count; }
   void progress(terra_cut_progress& output) const {
     output = {revision, handle, uint32_t(surfaces.size()), uint32_t(count), complete() ? 1U : 0U};
@@ -49,7 +50,8 @@ struct captured_cut {
 struct terra_context {
   terra_config config;
   terra::core::bounds2d bounds;
-  terrain_model model;
+  planar_atlas model;
+  int32_t query_block = -1;
   camera_snapshot camera;
   std::unique_ptr<height_session> query;
   uint32_t query_id = 0U;
@@ -63,7 +65,9 @@ struct terra_context {
   std::array<float, 2U * maximum_surface_sample_vertices> sample_uv;
 
   explicit terra_context(const terra_config& value) : config(value), bounds(value.radius ? globe_bounds :
-      terra::core::bounds2d({{value.minimum_u, value.minimum_v}}, {{value.maximum_u, value.maximum_v}})), model(model_config(value)) {}
+      terra::core::bounds2d({{value.minimum_u, value.minimum_v}}, {{value.maximum_u, value.maximum_v}})), model(
+          model_config(value), value.reserved, reinterpret_cast<const int32_t*>(&value + 1),
+          (value.struct_size - sizeof(terra_config)) / 16U) {}
   captured_cut* find(uint32_t handle) const {
     for (const auto& cut : cuts) if (cut && cut->handle == handle) return cut.get();
     return nullptr;
@@ -81,9 +85,14 @@ const uint32_t* terra_layout(void) {
   return sizes;
 }
 terra_context* terra_create(const terra_config* config) {
-  if (!config || config->struct_size != sizeof(terra_config) || config->api_version != TERRA_BATCH_ABI_VERSION ||
-      config->reserved || config->data_level_count > 41U || config->dimension > 256U || config->maximum_nodes > 65536U ||
-      (!config->radius && (config->planar_level > 2U || !valid_number(config->minimum_u) || !valid_number(config->minimum_v) ||
+  if (!config || config->struct_size < sizeof(terra_config) || config->api_version != TERRA_BATCH_ABI_VERSION ||
+      config->reserved > 16U || (config->reserved
+          ? (config->radius || config->struct_size == sizeof(terra_config) ||
+             config->struct_size > sizeof(terra_config) + 16U * 1024U ||
+             (config->struct_size - sizeof(terra_config)) % 16U)
+          : config->struct_size != sizeof(terra_config)) ||
+      config->data_level_count > 41U || config->dimension > 256U || config->maximum_nodes > 65536U ||
+      (!config->radius && (!valid_number(config->minimum_u) || !valid_number(config->minimum_v) ||
           !valid_number(config->maximum_u) || !valid_number(config->maximum_v) ||
           config->maximum_u <= config->minimum_u || config->maximum_v <= config->minimum_v)) ||
       !valid_number(config->radius) || config->radius > std::numeric_limits<float>::max()) return nullptr;
@@ -212,6 +221,16 @@ uint32_t terra_height_begin(terra_context* context, uint32_t id, double u, doubl
     return TERRA_INVALID;
   height_demand_request request;
   request.cylindrical = context->config.radius > 0.0; request.bounds = context->bounds;
+  if (context->model.depth) {
+    context->query_block = -1;
+    for (std::size_t i = 0; i < context->model.blocks.size(); ++i) {
+      const auto& b = context->model.blocks[i].bounds;
+      if (u >= b.minimum[0] && u < b.maximum[0] && v > b.minimum[1] && v <= b.maximum[1]) {
+        context->query_block = int32_t(i); request.bounds = b; break;
+      }
+    }
+    if (context->query_block < 0) return TERRA_INVALID;
+  }
   request.radius = context->config.radius; request.patch_dimension = context->config.dimension;
   request.u = u; request.v = v; request.sample_spacing_metres = spacing;
   request.maximum_level = context->config.data_level_count ?
@@ -229,7 +248,9 @@ uint32_t terra_height_step(terra_context* context, uint32_t id, const terra_reco
   auto& session = *context->query;
   if (row) {
     if ((row->kind != 1U && row->kind != 2U) || row->level >= 40U || row->flags) return TERRA_INVALID;
-    const height_session_request requested{row->level, {{row->i, row->j, row->k}}, row->kind == 1U};
+    if (context->model.depth && row->k != context->query_block) return TERRA_INVALID;
+    const auto k = context->model.depth ? terra::core::grid_coordinate_max : row->k;
+    const height_session_request requested{row->level, {{row->i, row->j, k}}, row->kind == 1U};
     const auto state = session.input_state(requested);
     if (state == height_input_state::unknown) return TERRA_INVALID;
     if (state == height_input_state::pending) {
@@ -270,7 +291,7 @@ uint32_t terra_height_step(terra_context* context, uint32_t id, const terra_reco
   }
   for (std::size_t i = 0; i < pending.size(); ++i) {
     const auto& request = pending[i];
-    requests[i] = {request.root ? 1U : 2U, request.level, request.id[0], request.id[1], request.id[2], 0.0f, 0U, 0U};
+    requests[i] = {request.root ? 1U : 2U, request.level, request.id[0], request.id[1], context->model.depth ? context->query_block : request.id[2], 0.0f, 0U, 0U};
   }
   return TERRA_OK;
 }
@@ -284,19 +305,21 @@ uint32_t terra_submit_records(terra_context* context, const terra_record* record
   if (!context || count > 32U || (count && (!records || !statuses))) return TERRA_INVALID;
   for (uint32_t i = 0U; i < count; ++i) {
     const auto& row = records[i]; const auto kind = static_cast<lod_record_kind>(row.kind);
-    const lod_detail_key key{row.level, {{row.i, row.j, row.k}}};
+    lod_detail_key key{row.level, {{row.i, row.j, row.k}}};
+    auto* model = context->model.resolve(key);
     statuses[i] = TERRA_INVALID;
+    if (!model) continue;
     if ((row.kind != 1U && row.kind != 2U) || row.level > context->config.maximum_level ||
         (row.flags && (row.status != TERRA_RECORD_NO_DATA || row.flags != 1U))) continue;
     if (row.status == TERRA_RECORD_OK) {
       const uint32_t n = context->config.dimension + (row.kind == 1U ? 1U : 0U);
       if (!row.data || !row.bytes || row.bytes > n * n * 16U + 4096U) continue;
-      statuses[i] = status(context->model.submit(kind, key, row.data, row.bytes));
+      statuses[i] = status(model->submit(kind, key, row.data, row.bytes));
     } else if (row.bytes || row.data) continue;
     else if (row.status == TERRA_RECORD_NO_DATA && row.kind == 2U)
-      statuses[i] = status(context->model.confirm_no_data(key, row.flags == 1U));
+      statuses[i] = status(model->confirm_no_data(key, row.flags == 1U));
     else if (row.status == TERRA_RECORD_FAILED || row.status == TERRA_RECORD_RETRY)
-      statuses[i] = context->model.set_failed(kind, key, row.status == TERRA_RECORD_FAILED) ? TERRA_OK : TERRA_INVALID;
+      statuses[i] = model->set_failed(kind, key, row.status == TERRA_RECORD_FAILED) ? TERRA_OK : TERRA_INVALID;
   }
   return TERRA_OK;
 }
@@ -319,8 +342,8 @@ uint32_t terra_capture_cut(terra_context* context, uint32_t handle, uint32_t max
   auto* cut = context->find(handle);
   if (!cut) return TERRA_INVALID;
   for (uint32_t i = 0U; i < maximum_patches && !cut->complete(); ++i) {
-    terrain_surface surface; std::size_t written = 0U;
-    const auto result = context->model.read_surfaces(cut->revision, cut->surfaces.size(), &surface, 1U, written);
+    atlas_surface surface; std::size_t written = 0U;
+    const auto result = context->model.read(cut->revision, cut->surfaces.size(), surface, written);
     if (result != terrain_storage_status::ok) { cut->progress(*output); return status(result); }
     if (!written) return TERRA_INVALID;
     cut->surfaces.push_back(std::move(surface));
@@ -340,16 +363,25 @@ uint32_t terra_read_draws(const terra_context* context, uint32_t handle, uint32_
     auto& row = output[i]; row = terra_draw(); row.slot = slot; row.level = uint32_t(patch.level);
     row.i = patch.id[0]; row.j = patch.id[1]; row.k = patch.id[2]; row.fragment = f;
     if (!patch.has_fragment(f)) continue;
+    const auto& block = context->model.blocks[surface.block];
     patch_surface_mesh description;
     if (describe_patch_surface(patch, uint8_t(f), context->config.dimension, context->config.radius > 0.0, context->config.radius,
-        context->bounds, description) != surface_mesh_status::ok) return TERRA_INVALID;
+        block.bounds, description) != surface_mesh_status::ok) return TERRA_INVALID;
     row.flags = 1U | (patch.visible ? 2U : 0U) | (patch.base_ring ? TERRA_DRAW_BASE_RING : 0U) |
         (patch.terminal_no_data ? TERRA_DRAW_TERMINAL_NO_DATA : 0U);
     texture_grid_pattern pattern;
-    row.uv_pattern = context->config.radius && describe_cylindrical_texture_pattern(patch, uint8_t(f), context->config.dimension, pattern)
+    row.uv_pattern = (context->config.radius
+        ? describe_cylindrical_texture_pattern(patch, uint8_t(f), context->config.dimension, pattern)
+        : describe_planar_texture_pattern(patch, uint8_t(f), context->config.dimension, block.bounds, pattern))
         ? pattern.orientation : std::numeric_limits<uint32_t>::max();
     row.anchor_level = description.texture_node.level; row.anchor_row = description.texture_node.row;
     row.anchor_column = description.texture_node.column;
+    if (context->model.depth) {
+      row.k = int32_t(surface.block);
+      row.anchor_column += block.column << row.anchor_level;
+      row.anchor_row += block.row << row.anchor_level;
+      row.anchor_level += context->model.depth;
+    }
     row.data_level = surface.height.data_levels[f]; row.height_revision = surface.height.revisions[f];
     std::copy(description.origin.begin(), description.origin.end(), row.origin);
     row.minimum_height = surface.height.minimum[f]; row.maximum_height = surface.height.maximum[f];
@@ -366,12 +398,15 @@ uint32_t terra_sample_surface(terra_context* context, uint32_t handle, uint32_t 
   const auto* cut = context->find(handle);
   if (!cut || !cut->complete() || slot >= cut->count * 2U) return TERRA_INVALID;
   const auto& surface = cut->surfaces[slot / 2U]; const uint8_t f = uint8_t(slot % 2U);
+  const auto& bounds = context->model.blocks[surface.block].bounds;
   if (!surface.patch.has_fragment(f)) return TERRA_INVALID;
   if (sample_patch_positions(surface.patch, f, surface.height.samples->value().fragments[f], context->config.height_scale,
-      context->config.radius > 0.0, context->config.radius, context->bounds, first, count, context->positions.data()) != surface_mesh_status::ok) return TERRA_INVALID;
+      context->config.radius > 0.0, context->config.radius, bounds, first, count, context->positions.data()) != surface_mesh_status::ok) return TERRA_INVALID;
   texture_grid_pattern pattern;
-  const bool shared = context->config.radius && describe_cylindrical_texture_pattern(surface.patch, f, context->config.dimension, pattern);
-  if (!shared && sample_patch_texture_coordinates(surface.patch, f, context->config.dimension, context->config.radius > 0.0, context->bounds,
+  const bool shared = context->config.radius
+      ? describe_cylindrical_texture_pattern(surface.patch, f, context->config.dimension, pattern)
+      : describe_planar_texture_pattern(surface.patch, f, context->config.dimension, bounds, pattern);
+  if (!shared && sample_patch_texture_coordinates(surface.patch, f, context->config.dimension, context->config.radius > 0.0, bounds,
       first, count, context->sample_uv.data()) != surface_mesh_status::ok) return TERRA_INVALID;
   *output = {context->positions.data(), shared ? nullptr : context->sample_uv.data(),
       3U * count * uint32_t(sizeof(float)), shared ? 0U : 2U * count * uint32_t(sizeof(float)), first, count};
@@ -385,11 +420,15 @@ uint32_t terra_query_height(const terra_context* context, uint32_t handle, uint3
       latitude < context->bounds.minimum[1] || latitude > context->bounds.maximum[1]) return TERRA_INVALID;
   const auto* cut = context->find(handle);
   if (!cut || !cut->complete() || first > cut->count * 2U) return TERRA_INVALID;
-  const auto point = height_query_grid(longitude, latitude, context->config.radius > 0.0, context->bounds);
+
   const auto end = std::min(cut->count * 2U, std::size_t(first) + maximum);
   *output = terra_ground_sample();
   for (std::size_t slot = first; slot < end; ++slot) {
     const auto& surface = cut->surfaces[slot / 2U];
+    const auto& bounds = context->model.blocks[surface.block].bounds;
+    if (longitude < bounds.minimum[0] || longitude > bounds.maximum[0] ||
+        latitude < bounds.minimum[1] || latitude > bounds.maximum[1]) continue;
+    const auto point = height_query_grid(longitude, latitude, context->config.radius > 0.0, bounds);
     const auto fragment = slot % 2U;
     double height = 0.0;
     if (!surface.patch.has_fragment(fragment) || !surface.height.samples ||
@@ -420,10 +459,11 @@ uint32_t terra_release_cut(terra_context* context, uint32_t handle) {
 uint32_t terra_evict(terra_context* context, const terra_eviction* entries, uint32_t count, uint32_t* statuses) {
   if (!context || count > batch_limit || (count && (!entries || !statuses))) return TERRA_INVALID;
   for (uint32_t i = 0U; i < count; ++i) {
-    const auto& row = entries[i]; const lod_detail_key key{row.level, {{row.i, row.j, row.k}}};
+    const auto& row = entries[i]; lod_detail_key key{row.level, {{row.i, row.j, row.k}}};
+    auto* model = context->model.resolve(key);
     const bool valid = row.node <= 1U && (row.node ? row.kind == 0U : row.kind == 1U || row.kind == 2U);
-    statuses[i] = valid && (row.node ? context->model.evict_inactive_node(key)
-        : context->model.erase_record(static_cast<lod_record_kind>(row.kind), key)) ? TERRA_OK : TERRA_INVALID;
+    statuses[i] = valid && model && (row.node ? model->evict_inactive_node(key)
+        : model->erase_record(static_cast<lod_record_kind>(row.kind), key)) ? TERRA_OK : TERRA_INVALID;
   }
   return TERRA_OK;
 }
@@ -435,7 +475,7 @@ uint32_t terra_get_stats(const terra_context* context, terra_stats* output) {
   output->height_bytes = uint32_t(state.height_bytes); output->work_bytes = uint32_t(state.work_bytes);
   output->record_peak = uint32_t(state.record_peak_bytes); output->height_peak = uint32_t(state.height_peak_bytes);
   for (const auto& cut : context->cuts) if (cut) {
-    ++output->captures; output->capture_metadata_bytes += uint32_t(sizeof(captured_cut) + cut->surfaces.capacity() * sizeof(terrain_surface));
+    ++output->captures; output->capture_metadata_bytes += uint32_t(sizeof(captured_cut) + cut->surfaces.capacity() * sizeof(atlas_surface));
   }
   output->shared_bytes = uint32_t(context->indices.capacity() * sizeof(uint16_t));
   for (const auto& values : context->uv) output->shared_bytes += uint32_t(values.capacity() * sizeof(float));

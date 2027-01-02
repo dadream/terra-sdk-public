@@ -360,6 +360,24 @@ function validatePlanarManifest(manifest, textureId) {
   finiteNumber(transform.radius, 'Manifest terrain radius')
   invariant(transform.radius === 0,
     'Planar terrain radius must be zero')
+  // Sparse, north-first grid of independent planar CBDAM roots.
+  const atlas = manifest.planar_atlas
+  if (atlas !== undefined) {
+    invariant(atlas && Number.isInteger(atlas.depth) && atlas.depth >= 1 && atlas.depth <= 16 &&
+      Array.isArray(atlas.cells) && atlas.cells.length > 0 && atlas.cells.length <= 1024,
+      'Invalid planar atlas')
+    const width = 2 ** atlas.depth, seen = new Set()
+    for (const cell of atlas.cells) {
+      invariant(Array.isArray(cell) && cell.length === 4 && cell.every(Number.isSafeInteger) &&
+        cell[0] >= 0 && cell[0] < width && cell[1] >= 0 && cell[1] < width &&
+        cell[2] >= -2147483648 && cell[2] <= cell[3] && cell[3] <= 2147483647,
+        'Invalid planar cell')
+      const key = cell[1] * width + cell[0]
+      invariant(!seen.has(key), 'Duplicate planar cell')
+      seen.add(key)
+    }
+    result.planarAtlas = {depth:atlas.depth, cells:atlas.cells.map(cell=>cell.slice())}
+  }
   result.transform = 'planar'
   result.radius = 0
   result.texture = validateImageryTexture(selectPlanarTextureDescriptor(manifest, textureId), result)

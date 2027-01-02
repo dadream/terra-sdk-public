@@ -37,7 +37,6 @@ struct terrain_model::implementation {
     if (!storage.configured() || !std::isfinite(value.radius) || value.radius < 0.0 ||
         !value.maximum_level || value.maximum_level > 40U) return;
     if (value.radius == 0.0) {
-      if (value.planar_level > 2U) return;
       for (std::size_t i = 0U; i < 2U; ++i) {
         planar_cuts[i] = select_fixed_planar_lod(value.dimension, i ? value.planar_level : 0U,
             value.maximum_level, value.storage.maximum_nodes);

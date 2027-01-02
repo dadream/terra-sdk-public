@@ -93,7 +93,8 @@ constexpr float texture_patterns[8][6] = {
     {0.5F,0.5F,0,0,1,0}, {0.5F,0.5F,1,0,1,1},
     {0.5F,0.5F,1,1,0,1}, {0.5F,0.5F,0,1,0,0}};
 
-bool cylindrical_texture_pattern(const lod_patch& patch, std::uint8_t fragment,
+bool affine_texture_pattern(const lod_patch& patch, std::uint8_t fragment,
+    const core::bounds2d* plane,
     std::uint32_t dimension, const core::bounds2d& extent, texture_grid_pattern& pattern) {
   const core::grid_point points[] = {patch.corners[(1U + 2U * fragment) % 4U],
       patch.corners[(2U + 2U * fragment) % 4U], patch.corners[(2U * fragment) % 4U]};
@@ -105,14 +106,15 @@ bool cylindrical_texture_pattern(const lod_patch& patch, std::uint8_t fragment,
       if ((static_cast<std::int64_t>(points[point][axis]) - points[0][axis]) % dimension)
         return false;
   const auto half = core::grid_coordinate_max / 2;
-  bool face = false;
+  bool face = plane != nullptr;
   for (const auto axis : {0U, 2U})
     if ((points[0][axis] == half || points[0][axis] == -half) &&
         points[1][axis] == points[0][axis] && points[2][axis] == points[0][axis]) face = true;
   if (!face) return false;
   float corners[6];
   for (std::size_t point = 0U; point < 3U; ++point)
-    texture_coordinates(uvh_from_grid(points[point]), extent, true, corners + point * 2U);
+    texture_coordinates(plane ? planar_uvh_from_grid(points[point], *plane) : uvh_from_grid(points[point]),
+                        extent, !plane, corners + point * 2U);
   for (std::uint32_t orientation = 0U; orientation < 8U; ++orientation)
     if (std::equal(corners, corners + 6U, texture_patterns[orientation])) {
       pattern = {dimension, orientation};
@@ -344,8 +346,22 @@ bool describe_cylindrical_texture_pattern(const lod_patch& patch,
   const core::grid_diamond diamond(patch.corners[0], patch.corners[1], patch.corners[2], patch.corners[3]);
   const auto tile = imagery::terrain_anchor(diamond, patch.level, fragment, true);
   if (!tile.is_valid()) return false;
-  return cylindrical_texture_pattern(patch, fragment, dimension,
+  return affine_texture_pattern(patch, fragment, nullptr, dimension,
       imagery::texture_model().bounds(tile), pattern);
+}
+
+bool describe_planar_texture_pattern(const lod_patch& patch,
+    std::uint8_t fragment, std::uint32_t dimension, const core::bounds2d& bounds,
+    texture_grid_pattern& pattern) {
+  if (!dimension || dimension > maximum_patch_dimension || fragment > 1U || !patch.has_fragment(fragment))
+    return false;
+  const core::grid_diamond diamond(patch.corners[0], patch.corners[1], patch.corners[2], patch.corners[3]);
+  const auto tile = imagery::terrain_anchor(diamond, patch.level, fragment, false);
+  if (!tile.is_valid()) return false;
+  imagery::texture_model model;
+  model.global = false;
+  model.extent = bounds;
+  return affine_texture_pattern(patch, fragment, &bounds, dimension, model.bounds(tile), pattern);
 }
 
 surface_mesh_status describe_patch_surface(
@@ -459,7 +475,7 @@ surface_mesh_status sample_patch_texture_coordinates(
     return surface_mesh_status::invalid_texture;
   if (!vertex_count) return surface_mesh_status::ok;
   texture_grid_pattern pattern;
-  if (cylindrical && cylindrical_texture_pattern(patch, fragment, dimension, extent, pattern))
+  if (affine_texture_pattern(patch, fragment, cylindrical ? nullptr : &bounds, dimension, extent, pattern))
     return pattern.sample(first_vertex, vertex_count, output)
         ? surface_mesh_status::ok : surface_mesh_status::invalid_argument;
   const auto& gp0 = patch.corners[(1U + 2U * fragment) % 4U];
